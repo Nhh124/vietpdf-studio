@@ -9,6 +9,7 @@ import {
   Lock,
   PenTool,
   Scale,
+  ScanLine,
   ScanText,
   ServerOff,
   ShieldCheck,
@@ -19,6 +20,7 @@ import { type ConvertTarget, type PolicyTab } from '../types';
 
 export interface HomeHeroProps {
   onStartConvert: (target: ConvertTarget) => void;
+  onOpenImageExcel: () => void;
   onOpenEditor: () => void;
   onOpenPolicy: (tab: PolicyTab) => void;
   onOpenDonate: () => void;
@@ -101,6 +103,7 @@ const WORKFLOW_STEPS = [
 
 export function HomeHero({
   onStartConvert,
+  onOpenImageExcel,
   onOpenEditor,
   onOpenPolicy,
   onOpenDonate,
@@ -159,8 +162,8 @@ export function HomeHero({
           </div>
         </div>
 
-        {/* 3 Primary Action Cards */}
-        <div className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6">
+        {/* 4 Primary Action Cards */}
+        <div className="mt-10 sm:mt-12 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
           {/* Card 1: PDF -> Excel */}
           <button
             type="button"
@@ -245,6 +248,49 @@ export function HomeHero({
             <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-blue-700">
               <span>Chuyển sang Word ngay</span>
               <span className="w-8 h-8 rounded-full bg-blue-50 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center transition-colors">
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+              </span>
+            </div>
+          </button>
+
+          {/* Card 3: Scan Image -> Excel (NEW!) */}
+          <button
+            type="button"
+            onClick={onOpenImageExcel}
+            className="group relative text-left rounded-2xl bg-white p-6 sm:p-7 border border-teal-200/90 shadow-sm hover:shadow-xl hover:shadow-teal-600/10 hover:border-teal-400 transition-all duration-200 flex flex-col justify-between cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center shadow-md shadow-teal-600/25 group-hover:scale-105 transition-transform">
+                  <ScanLine className="w-6 h-6" />
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-teal-50 text-teal-700 border border-teal-200/80">
+                  Mới • 101% Đối soát
+                </span>
+              </div>
+
+              <h2 className="mt-5 text-xl font-bold text-slate-900 group-hover:text-teal-700 transition-colors">
+                Scan Ảnh → Excel (.xlsx)
+              </h2>
+              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                Quét ảnh bảng biểu, hóa đơn, dán Ctrl+V từ Zalo. Tự lọc xóa dấu đỏ, dò lưới từng ô, đối soát SL × Đơn giá = Thành tiền &amp; tùy chọn AI Vision.
+              </p>
+
+              <ul className="mt-4 space-y-1.5 text-xs text-slate-500 font-medium">
+                <li className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                  Lọc dấu đỏ công ty + OCR 2 vòng từng ô
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                  Chia đôi ảnh/bảng &amp; đối soát phép tính tự động
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-teal-700">
+              <span>Quét ảnh sang Excel</span>
+              <span className="w-8 h-8 rounded-full bg-teal-50 group-hover:bg-teal-600 group-hover:text-white flex items-center justify-center transition-colors">
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </span>
             </div>

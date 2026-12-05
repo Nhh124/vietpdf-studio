@@ -9,6 +9,7 @@ import {
   Heart,
   Lock,
   PenTool,
+  ScanLine,
   ShieldCheck,
 } from 'lucide-react';
 import {
@@ -108,6 +109,19 @@ export function Footer({
                 >
                   <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>PDF sang Word (.docx)</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#/image-excel"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('image-excel');
+                  }}
+                  className="inline-flex items-center gap-2 text-slate-600 hover:text-teal-700 transition-colors"
+                >
+                  <ScanLine className="w-4 h-4 text-teal-600 shrink-0" />
+                  <span>Scan Ảnh sang Excel (.xlsx)</span>
                 </a>
               </li>
               <li>

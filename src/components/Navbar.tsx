@@ -7,6 +7,7 @@ import {
   Lock,
   Menu,
   PenTool,
+  ScanLine,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -28,8 +29,9 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Trang chủ', href: '#/', icon: Home },
   { id: 'convert', label: 'Chuyển đổi PDF', href: '#/convert', icon: ArrowRightLeft },
+  { id: 'image-excel', label: 'Scan Ảnh → Excel', href: '#/image-excel', icon: ScanLine },
   { id: 'editor', label: 'Sửa PDF', href: '#/editor', icon: PenTool },
-  { id: 'policy', label: 'Chính sách & Pháp lý', href: '#/policy', icon: ShieldCheck },
+  { id: 'policy', label: 'Chính sách', href: '#/policy', icon: ShieldCheck },
 ];
 
 function GithubMark({ className = 'w-4 h-4' }: { className?: string }) {

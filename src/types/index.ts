@@ -1,5 +1,62 @@
-export type AppRoute = 'home' | 'convert' | 'editor' | 'policy';
+export type AppRoute = 'home' | 'convert' | 'image-excel' | 'editor' | 'policy';
 export type PolicyTab = 'privacy' | 'terms' | 'copyright' | 'donate-policy';
+
+export type ScanEngineMode = 'local-pro' | 'gemini-vision';
+
+export interface PreprocessOptions {
+  upscale: number; // 1 | 2 | 3
+  removeRedStamp: boolean;
+  adaptiveThreshold: boolean;
+  sharpen: boolean;
+  rotateDeg: number; // -15..15 or 90-degree multiples
+  detectTableGrid: boolean;
+  twoPassLowConf: boolean;
+  crop?: { x: number; y: number; w: number; h: number } | null; // normalized 0..1
+}
+
+export interface ScannedCell {
+  value: string;
+  confidence: number; // 0..100
+  edited?: boolean;
+  mathFlag?: 'ok' | 'mismatch';
+}
+
+export interface MathAuditIssue {
+  rowIndex: number;
+  message: string;
+  expected?: number;
+  actual?: number;
+}
+
+export interface MathAuditResult {
+  checkedRows: number;
+  passedRows: number;
+  sumChecked: boolean;
+  sumPassed: boolean;
+  issues: MathAuditIssue[];
+  detectedColumns: {
+    qtyCol?: number;
+    priceCol?: number;
+    amountCol?: number;
+  };
+}
+
+export interface ScannedImageItem {
+  id: string;
+  fileName: string;
+  sheetName: string;
+  originalDataUrl: string;
+  processedDataUrl?: string;
+  width: number;
+  height: number;
+  gridDetected?: { rows: number; cols: number } | null;
+  engineUsed?: ScanEngineMode;
+  avgConfidence?: number;
+  rows: ScannedCell[][];
+  audit?: MathAuditResult;
+  status: 'idle' | 'processing' | 'done' | 'error';
+  errorMessage?: string;
+}
 
 export type ConvertTarget = 'excel' | 'docx';
 export type ExcelSheetMode = 'per-page' | 'merged';

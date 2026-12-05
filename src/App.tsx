@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 import { HomeHero } from './components/HomeHero';
 import { Footer } from './components/Footer';
 import { ConvertPage } from './components/ConvertPage';
+import { ImageToExcelPage } from './components/ImageToExcelPage';
 import { PdfEditorPage } from './components/PdfEditorPage';
 import { PolicyPage } from './components/PolicyPage';
 import { FloatingQrWidget } from './components/FloatingQrWidget';
@@ -39,6 +40,9 @@ function parseHash(rawHash: string): ParsedHashRoute {
       return { route: 'convert', convertTarget: 'excel' };
     case '/convert-docx':
       return { route: 'convert', convertTarget: 'docx' };
+    case '/image-excel':
+    case '/scan-excel':
+      return { route: 'image-excel' };
     case '/editor':
       return { route: 'editor' };
     case '/policy':
@@ -59,6 +63,7 @@ function parseHash(rawHash: string): ParsedHashRoute {
 const ROUTE_TO_HASH: Record<AppRoute, string> = {
   home: '#/',
   convert: '#/convert',
+  'image-excel': '#/image-excel',
   editor: '#/editor',
   policy: '#/policy',
 };
@@ -71,8 +76,9 @@ const POLICY_TAB_TO_HASH: Record<PolicyTab, string> = {
 };
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
-  home: 'VietPDF Studio — Chuyển đổi PDF sang Excel, Word & Sửa PDF Trực Tuyến',
+  home: 'VietPDF Studio — Chuyển đổi PDF sang Excel, Word, Scan Ảnh & Sửa PDF',
   convert: 'Chuyển đổi PDF sang Excel (.xlsx) & Word (.docx) — VietPDF Studio',
+  'image-excel': 'Scan Hình Ảnh thành Excel (.xlsx) — Lọc dấu đỏ & Đối soát 101% — VietPDF Studio',
   editor: 'Trình sửa PDF trực tuyến (Tiếng Việt & Ký tên) — VietPDF Studio',
   policy: 'Chính sách Bảo mật & Pháp lý — VietPDF Studio',
 };
@@ -191,6 +197,7 @@ export function App() {
         {route === 'home' && (
           <HomeHero
             onStartConvert={handleStartConvert}
+            onOpenImageExcel={() => handleNavigate('image-excel')}
             onOpenEditor={() => handleNavigate('editor')}
             onOpenPolicy={handleOpenPolicy}
             onOpenDonate={handleOpenDonate}
@@ -202,6 +209,13 @@ export function App() {
             initialTarget={convertTarget}
             onOpenInEditor={handleOpenEditorWithFile}
             onOpenDonate={handleOpenDonate}
+          />
+        )}
+
+        {route === 'image-excel' && (
+          <ImageToExcelPage
+            onOpenDonate={handleOpenDonate}
+            onOpenPrivacy={() => handleOpenPolicy('privacy')}
           />
         )}
 

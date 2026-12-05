@@ -20,6 +20,7 @@ import {
 import { DONATE_INFO, type PolicyTab } from '../types';
 import { CONSENT_STORAGE_KEY } from './ConsentBanner';
 import { QR_WIDGET_STORAGE_KEY } from './FloatingQrWidget';
+import { GEMINI_KEY_STORAGE } from '../services/imageExcelEngine';
 
 export interface PolicyPageProps {
   initialTab?: PolicyTab;
@@ -123,6 +124,7 @@ export function PolicyPage({ initialTab = 'privacy', onOpenDonate }: PolicyPageP
     try {
       window.localStorage.removeItem(CONSENT_STORAGE_KEY);
       window.localStorage.removeItem(QR_WIDGET_STORAGE_KEY);
+      window.localStorage.removeItem(GEMINI_KEY_STORAGE);
       setClearedLocal(true);
       window.setTimeout(() => setClearedLocal(false), 4000);
     } catch {
@@ -314,7 +316,7 @@ export function PolicyPage({ initialTab = 'privacy', onOpenDonate }: PolicyPageP
                 VietPDF Studio <strong>không yêu cầu đăng ký tài khoản</strong>, không thu thập họ tên, email, số điện thoại, nội dung tài liệu, và <strong>không sử dụng Cookie quảng cáo hay công cụ theo dõi hành vi bên thứ ba</strong> (như Google Analytics, Facebook Pixel).
               </p>
               <p>
-                Ứng dụng chỉ sử dụng duy nhất <strong>02 khóa lưu trữ cục bộ (<code>localStorage</code>)</strong> trên trình duyệt của người dùng nhằm cải thiện trải nghiệm hiển thị:
+                Ứng dụng chỉ sử dụng tối đa <strong>03 khóa lưu trữ cục bộ (<code>localStorage</code>)</strong> trên trình duyệt của người dùng:
               </p>
               <div className="overflow-x-auto rounded-2xl border border-slate-200">
                 <table className="w-full text-left text-xs sm:text-sm">
@@ -344,6 +346,15 @@ export function PolicyPage({ initialTab = 'privacy', onOpenDonate }: PolicyPageP
                       </td>
                       <td className="px-4 py-2.5 font-semibold text-emerald-700">Không</td>
                     </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-mono text-xs text-blue-700">
+                        {GEMINI_KEY_STORAGE}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        (Tùy chọn) Lưu khóa Google Gemini API cá nhân nếu người dùng chủ động bật chế độ <em>AI Vision BYOK</em> ở trang Scan Ảnh → Excel.
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-emerald-700">Không gửi về tác giả</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
@@ -355,7 +366,7 @@ export function PolicyPage({ initialTab = 'privacy', onOpenDonate }: PolicyPageP
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Xóa ngay 2 khóa localStorage trên thiết bị này
+                  Xóa ngay toàn bộ dữ liệu localStorage trên thiết bị này
                 </button>
                 {clearedLocal && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
@@ -420,7 +431,18 @@ export function PolicyPage({ initialTab = 'privacy', onOpenDonate }: PolicyPageP
                         Chỉ khi mở khung Ủng hộ (chế độ QR tự điền số tiền)
                       </td>
                       <td className="px-4 py-2.5">
-                        Chỉ gửi tham số số tiền ủng hộ và lời nhắn chuyển khoản để sinh hình ảnh mã QR. Người dùng có thể chuyển sang tab <em>QR MB Bank gốc</em> để dùng ảnh tĩnh nội bộ 100%.
+                        Chỉ gửi tham số số tiền ủng hộ và lời nhắn chuyển khoản để sinh hình ảnh mã QR. Người dùng có thể chuyển sang tab <em>QR gốc MB</em> để dùng ảnh tĩnh nội bộ 100%.
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">
+                        Google Gemini API (Tùy chọn BYOK)
+                      </td>
+                      <td className="px-4 py-2.5">
+                        Chỉ khi người dùng <strong>chủ động chọn chế độ AI Vision</strong> &amp; nhập API Key cá nhân tại trang Scan Ảnh → Excel
+                      </td>
+                      <td className="px-4 py-2.5">
+                        Ảnh bảng đã cắt được trình duyệt gửi trực tiếp tới Google Generative Language API theo chính sách quyền riêng tư của Google; không đi qua máy chủ của VietPDF Studio. Chế độ mặc định <em>Cục bộ Pro</em> vẫn giữ nguyên 100% Zero-Server Upload.
                       </td>
                     </tr>
                   </tbody>

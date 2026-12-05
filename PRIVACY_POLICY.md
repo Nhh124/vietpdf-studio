@@ -34,12 +34,13 @@ VietPDF Studio cam kết vận hành hoàn toàn ở phía trình duyệt ngư�
 
 - VietPDF Studio **không yêu cầu đăng ký tài khoản** và không thu thập họ tên, địa chỉ email, số điện thoại hay thông tin định danh cá nhân của người dùng.
 - VietPDF Studio **không sử dụng Cookie quảng cáo** và **không nhúng công cụ theo dõi hành vi bên thứ ba** (như Google Analytics, Facebook Pixel, hay trình ghi phiên màn hình).
-- Ứng dụng chỉ lưu duy nhất **02 khóa tùy chọn giao diện tối thiểu** trong bộ nhớ `localStorage` ngay trên trình duyệt của người dùng:
+- Ứng dụng chỉ lưu tối đa **03 khóa tùy chọn cục bộ** trong bộ nhớ `localStorage` ngay trên trình duyệt của người dùng:
 
 | Tên khóa (`localStorage`) | Mục đích sử dụng | Gửi lên máy chủ? |
 | :--- | :--- | :---: |
 | `vietpdf_consent_v1` | Ghi nhận người dùng đã đọc và đồng ý thông báo bảo mật & điều khoản sử dụng để không hiển thị lại thanh thông báo. | **Không** |
 | `vietpdf_qr_widget_collapsed` | Lưu tùy chọn mở rộng hoặc thu gọn khung mã QR ủng hộ ở góc dưới bên phải màn hình. | **Không** |
+| `vietpdf_gemini_api_key_local` | (Tùy chọn) Lưu Google Gemini API Key cá nhân nếu người dùng chủ động bật chế độ **AI Vision BYOK** tại trang **Scan Ảnh → Excel**. | **Không gửi về tác giả** |
 
 Người dùng có thể xóa 02 khóa này bất kỳ lúc nào trực tiếp tại mục **Chính sách Bảo mật** ngay trong ứng dụng hoặc thông qua phần cài đặt xóa dữ liệu trang web của trình duyệt.
 
@@ -54,7 +55,8 @@ Là một ứng dụng web tĩnh (Static Web App), trình duyệt của người
 | **GitHub Pages** | Khi truy cập ứng dụng | Lưu trữ và phân phối mã nguồn tĩnh (HTML, CSS, JavaScript, phông chữ PDF). GitHub có thể ghi nhận nhật ký HTTP tiêu chuẩn (địa chỉ IP, User-Agent) phục vụ an toàn hạ tầng theo [Chính sách Quyền riêng tư của GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). |
 | **Google Fonts** | Khi tải giao diện | Tải phông chữ tiếng Việt (`Be Vietnam Pro`) để hiển thị giao diện sắc nét. |
 | **jsDelivr / Tesseract CDN** | **Chỉ khi người dùng chủ động bật OCR Tiếng Việt** | Tải tệp mô hình ngôn ngữ (`vie`, `eng`) và nhân WebAssembly của `Tesseract.js` về trình duyệt. Nội dung tệp scan của bạn vẫn chỉ xử lý cục bộ trên thiết bị, không gửi lên CDN. |
-| **VietQR API (`img.vietqr.io`)** | **Chỉ khi người dùng mở hộp thoại Ủng hộ (Donate)** ở chế độ QR tự điền số tiền | Chỉ gửi tham số số tiền ủng hộ và lời nhắn chuyển khoản để tạo ảnh mã VietQR. Người dùng hoàn toàn có thể chọn tab **QR MB Bank gốc** để xem ảnh tĩnh có sẵn trong ứng dụng mà không gọi VietQR API. |
+| **VietQR API (`img.vietqr.io`)** | **Chỉ khi người dùng mở hộp thoại Ủng hộ (Donate)** ở chế độ QR tự điền số tiền | Chỉ gửi tham số số tiền ủng hộ và lời nhắn chuyển khoản để tạo ảnh mã VietQR. Người dùng hoàn toàn có thể chọn tab **QR gốc MB** để xem ảnh tĩnh có sẵn trong ứng dụng mà không gọi VietQR API. |
+| **Google Gemini API (Tùy chọn BYOK)** | **Chỉ khi người dùng chủ động chọn chế độ AI Vision** & nhập API Key cá nhân tại trang **Scan Ảnh → Excel** | Ảnh bảng đã cắt được trình duyệt gửi trực tiếp tới Google Generative Language API theo chính sách quyền riêng tư của Google; không đi qua bất kỳ máy chủ nào của VietPDF Studio. Chế độ mặc định **Cục bộ Pro** vẫn giữ nguyên 100% Zero-Server Upload. |
 
 ---
 
