@@ -24,7 +24,7 @@ import type {
   ExtractedPage,
   ExtractedRow,
 } from '../types';
-import { recognizeCanvasToRows } from './ocrService';
+import { scanRenderedPdfCanvasToRows } from './imageExcelEngine';
 import { loadVietnameseFontBytes, pdfjsLib } from './pdfSetup';
 
 export interface ExtractPdfOptions {
@@ -560,10 +560,10 @@ export async function extractPdfData(
       if ((useOcr && isLikelyScanned) || forceOcr) {
         onProgress?.(
           basePct,
-          `Đang dựng ảnh độ nét cao & chạy OCR Tiếng Việt trang ${pageNum}...`,
+          `Đang dựng ảnh nét cao, lọc dấu đỏ & dò khung bảng trang ${pageNum}...`,
         );
 
-        const ocrScale = 2;
+        const ocrScale = viewport.width < 700 ? 2.8 : 2.2;
         const renderViewport = page.getViewport({ scale: ocrScale });
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(renderViewport.width));
@@ -577,7 +577,7 @@ export async function extractPdfData(
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
 
-        const ocrRes = await recognizeCanvasToRows(
+        const ocrRes = await scanRenderedPdfCanvasToRows(
           canvas,
           (ocrPct, ocrStatus) => {
             const combinedPct = Math.min(
@@ -586,7 +586,6 @@ export async function extractPdfData(
             );
             onProgress?.(combinedPct, `Trang ${pageNum}: ${ocrStatus}`);
           },
-          ocrScale,
         );
 
         rows = ocrRes.rows;

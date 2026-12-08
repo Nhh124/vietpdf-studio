@@ -8,9 +8,11 @@ export interface PreprocessOptions {
   removeRedStamp: boolean;
   adaptiveThreshold: boolean;
   sharpen: boolean;
+  autoDeskew: boolean;
   rotateDeg: number; // -15..15 or 90-degree multiples
   detectTableGrid: boolean;
   twoPassLowConf: boolean;
+  cleanUnreadableHandwriting: boolean;
   crop?: { x: number; y: number; w: number; h: number } | null; // normalized 0..1
 }
 
@@ -19,6 +21,10 @@ export interface ScannedCell {
   confidence: number; // 0..100
   edited?: boolean;
   mathFlag?: 'ok' | 'mismatch';
+  isHeader?: boolean;
+  isHandwritten?: boolean;
+  unreadableHandwriting?: boolean;
+  cellCropDataUrl?: string;
 }
 
 export interface MathAuditIssue {
@@ -50,8 +56,10 @@ export interface ScannedImageItem {
   width: number;
   height: number;
   gridDetected?: { rows: number; cols: number } | null;
+  deskewAngle?: number;
   engineUsed?: ScanEngineMode;
   avgConfidence?: number;
+  handwrittenCount?: number;
   rows: ScannedCell[][];
   audit?: MathAuditResult;
   status: 'idle' | 'processing' | 'done' | 'error';

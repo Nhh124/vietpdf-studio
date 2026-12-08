@@ -57,9 +57,11 @@ const DEFAULT_PREPROCESS: PreprocessOptions = {
   removeRedStamp: true,
   adaptiveThreshold: true,
   sharpen: true,
+  autoDeskew: true,
   rotateDeg: 0,
   detectTableGrid: true,
   twoPassLowConf: true,
+  cleanUnreadableHandwriting: true,
   crop: null,
 };
 
@@ -272,8 +274,10 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                 rows: result.rows,
                 processedDataUrl: result.processedDataUrl,
                 gridDetected: result.gridDetected,
+                deskewAngle: result.deskewAngle,
                 engineUsed: engine,
                 avgConfidence: result.avgConfidence,
+                handwrittenCount: result.handwrittenCount,
                 audit: result.audit,
               }
             : it
@@ -386,14 +390,16 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
     });
   };
 
-  // Cells needing review (confidence < 82% or math mismatch)
+  // Cells needing review (math mismatch, handwritten, or confidence < 82%)
   const reviewQueue = useMemo(() => {
     if (!activeItem) return [];
-    const list: Array<{ r: number; c: number; reason: 'math' | 'low-conf' }> = [];
+    const list: Array<{ r: number; c: number; reason: 'math' | 'handwritten' | 'low-conf' }> = [];
     activeItem.rows.forEach((row, r) => {
       row.forEach((cell, c) => {
         if (cell.mathFlag === 'mismatch') {
           list.push({ r, c, reason: 'math' });
+        } else if (cell.isHandwritten && !cell.edited) {
+          list.push({ r, c, reason: 'handwritten' });
         } else if (cell.value.trim() !== '' && cell.confidence < 82 && !cell.edited) {
           list.push({ r, c, reason: 'low-conf' });
         }
@@ -401,6 +407,11 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
     });
     return list;
   }, [activeItem]);
+
+  const activeCellObj = useMemo(() => {
+    if (!activeItem || !focusedCell) return null;
+    return activeItem.rows[focusedCell.r]?.[focusedCell.c] ?? null;
+  }, [activeItem, focusedCell]);
 
   const handleJumpNextReview = () => {
     if (reviewQueue.length === 0) return;
@@ -865,7 +876,37 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                   }
                   className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
-                <span>OCR 2 vòng (ô tin cậy thấp)</span>
+                <span>OCR 2 vòng</span>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={preprocessOpts.autoDeskew}
+                  onChange={(e) =>
+                    setPreprocessOpts((p) => ({ ...p, autoDeskew: e.target.checked }))
+                  }
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>Tự cân thẳng nghiêng</span>
+              </label>
+
+              <label
+                className="inline-flex items-center gap-1.5 font-semibold text-purple-800 cursor-pointer"
+                title="Khi gặp chữ viết tay khó đọc, không đổ ký tự rác — giữ nguyên 100% tiêu đề cột và hiện ảnh phóng to ô viết tay để điền nhanh"
+              >
+                <input
+                  type="checkbox"
+                  checked={preprocessOpts.cleanUnreadableHandwriting}
+                  onChange={(e) =>
+                    setPreprocessOpts((p) => ({
+                      ...p,
+                      cleanUnreadableHandwriting: e.target.checked,
+                    }))
+                  }
+                  className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
+                />
+                <span>Lọc rác viết tay (giữ 100% tiêu đề)</span>
               </label>
 
               <div className="flex items-center gap-1.5 border-l border-slate-200 pl-3">
@@ -1177,6 +1218,64 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                   </div>
                 )}
 
+                {/* Handwriting Detection Banner + Magnified Cell Crop Callout */}
+                {(activeItem.handwrittenCount ?? 0) > 0 && (
+                  <div className="border-b border-purple-200 bg-purple-50/90 px-4 py-2.5 text-xs text-purple-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold">
+                        ✍️ Phát hiện <strong>{activeItem.handwrittenCount} ô có chữ viết tay</strong> — Đã ưu tiên giữ chuẩn xác <strong>100% các cột tiêu đề &amp; chữ in</strong>. Nhấn vào ô viền tím để xem ảnh phóng to nhập nhanh hoặc dùng AI Vision.
+                      </div>
+                      {engine === 'local-pro' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEngine('gemini-vision');
+                            setShowKeyInput(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 cursor-pointer shrink-0"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Đọc viết tay bằng AI Vision
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {activeCellObj?.cellCropDataUrl && focusedCell && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-200 bg-blue-50/80 px-4 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={activeCellObj.cellCropDataUrl}
+                        alt="Ảnh phóng to ô đang chọn"
+                        className="h-12 max-w-[220px] rounded-lg border border-blue-300 bg-white object-contain p-0.5 shadow-2xs"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-blue-950">
+                          Ô đang chọn: Dòng {focusedCell.r + 1}, Cột {focusedCell.c + 1}
+                          {activeItem.rows[0]?.[focusedCell.c]?.value
+                            ? ` (${activeItem.rows[0][focusedCell.c].value})`
+                            : ''}
+                        </div>
+                        <div className="text-[11px] text-blue-800">
+                          {activeCellObj.isHandwritten
+                            ? '✍️ Chữ viết tay — đối chiếu ảnh phóng to bên cạnh và nhập/sửa trực tiếp.'
+                            : `Độ tin cậy OCR: ${activeCellObj.confidence}% — đối chiếu ảnh phóng to để xác nhận.`}
+                        </div>
+                      </div>
+                    </div>
+                    {reviewQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleJumpNextReview}
+                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 cursor-pointer"
+                      >
+                        Ô cần soát tiếp theo →
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Spreadsheet Grid or Prompt to Scan */}
                 {activeItem.rows.length === 0 ? (
                   <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
@@ -1226,8 +1325,10 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                                 focusedCell?.r === rIdx && focusedCell?.c === cIdx;
                               const isMathErr = cell.mathFlag === 'mismatch';
                               const isMathOk = cell.mathFlag === 'ok';
+                              const isHw = Boolean(cell.isHandwritten && !cell.edited);
                               const isLowConf =
                                 !cell.edited &&
+                                !isHw &&
                                 cell.value.trim() !== '' &&
                                 cell.confidence < 82;
 
@@ -1239,14 +1340,21 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                                       ? 'border-blue-600 ring-2 ring-blue-500/40 z-10'
                                       : isMathErr
                                         ? 'border-rose-400 bg-rose-50/80'
-                                        : isLowConf
-                                          ? 'border-amber-300 bg-amber-50/60'
-                                          : 'border-slate-200'
+                                        : isHw
+                                          ? 'border-purple-400 bg-purple-50/75'
+                                          : isLowConf
+                                            ? 'border-amber-300 bg-amber-50/60'
+                                            : 'border-slate-200'
                                   }`}
                                 >
                                   <input
                                     type="text"
                                     value={cell.value}
+                                    placeholder={
+                                      cell.unreadableHandwriting && !cell.edited
+                                        ? '✍️ Viết tay...'
+                                        : undefined
+                                    }
                                     onFocus={() => setFocusedCell({ r: rIdx, c: cIdx })}
                                     onChange={(e) =>
                                       handleCellChange(rIdx, cIdx, e.target.value)
@@ -1254,12 +1362,14 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                                     title={
                                       isMathErr
                                         ? 'Lệch phép tính — cần đối chiếu lại với ảnh!'
-                                        : isLowConf
-                                          ? `Độ tin cậy OCR: ${cell.confidence}% — nên liếc kiểm tra`
-                                          : `Độ tin cậy: ${cell.confidence}%`
+                                        : isHw
+                                          ? 'Ô chứa chữ viết tay — nhấn vào để xem ảnh phóng to & nhập/kiểm tra'
+                                          : isLowConf
+                                            ? `Độ tin cậy OCR: ${cell.confidence}% — nên liếc kiểm tra`
+                                            : `Độ tin cậy: ${cell.confidence}%`
                                     }
-                                    className={`w-full bg-transparent px-2 py-1.5 text-xs focus:bg-white focus:outline-none ${
-                                      rIdx === 0 ? 'font-bold text-slate-900' : 'text-slate-800'
+                                    className={`w-full bg-transparent px-2 py-1.5 text-xs placeholder:text-purple-500/80 placeholder:italic focus:bg-white focus:outline-none ${
+                                      rIdx === 0 || cell.isHeader ? 'font-bold text-slate-900' : 'text-slate-800'
                                     }`}
                                   />
                                   {isMathOk && (
@@ -1268,6 +1378,14 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                                       className="pointer-events-none absolute right-1 top-1 text-[9px] font-bold text-emerald-600"
                                     >
                                       ✓
+                                    </span>
+                                  )}
+                                  {isHw && !isMathErr && (
+                                    <span
+                                      title="Chữ viết tay"
+                                      className="pointer-events-none absolute right-1 top-0.5 text-[9px] font-bold text-purple-600"
+                                    >
+                                      ✍️
                                     </span>
                                   )}
                                   {isLowConf && !isMathErr && (
@@ -1299,6 +1417,10 @@ export function ImageToExcelPage({ onOpenDonate, onOpenPrivacy }: ImageToExcelPa
                 {activeItem.rows.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
                     <div className="flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-2.5 w-2.5 rounded-xs border border-purple-400 bg-purple-100" />
+                        Chữ viết tay (bấm để phóng to)
+                      </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="h-2.5 w-2.5 rounded-xs border border-amber-400 bg-amber-100" />
                         Ô cần soát (&lt;82%)
