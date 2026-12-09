@@ -11,6 +11,7 @@ import {
   PenTool,
   ScanLine,
   ShieldCheck,
+  Wrench,
 } from 'lucide-react';
 import {
   type AppRoute,
@@ -134,7 +135,20 @@ export function Footer({
                   className="inline-flex items-center gap-2 text-slate-600 hover:text-indigo-700 transition-colors"
                 >
                   <PenTool className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <span>Trình sửa PDF trực tuyến</span>
+                  <span>Trình sửa PDF Pro</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#/tools"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('tools');
+                  }}
+                  className="inline-flex items-center gap-2 text-slate-600 hover:text-rose-700 transition-colors"
+                >
+                  <Wrench className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Hộp Công Cụ PDF Pro (10)</span>
                 </a>
               </li>
             </ul>

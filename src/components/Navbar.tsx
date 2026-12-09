@@ -9,6 +9,7 @@ import {
   PenTool,
   ScanLine,
   ShieldCheck,
+  Wrench,
   X,
 } from 'lucide-react';
 import { type AppRoute, DONATE_INFO } from '../types';
@@ -28,9 +29,10 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Trang chủ', href: '#/', icon: Home },
-  { id: 'convert', label: 'Chuyển đổi PDF', href: '#/convert', icon: ArrowRightLeft },
+  { id: 'convert', label: 'Chuyển đổi', href: '#/convert', icon: ArrowRightLeft },
   { id: 'image-excel', label: 'Scan Ảnh → Excel', href: '#/image-excel', icon: ScanLine },
-  { id: 'editor', label: 'Sửa PDF', href: '#/editor', icon: PenTool },
+  { id: 'editor', label: 'Sửa PDF Pro', href: '#/editor', icon: PenTool },
+  { id: 'tools', label: 'PDF Pro (10)', href: '#/tools', icon: Wrench },
   { id: 'policy', label: 'Chính sách', href: '#/policy', icon: ShieldCheck },
 ];
 

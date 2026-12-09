@@ -1,15 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowDownUp,
   ArrowUp,
+  ArrowUpRight,
   Bold,
   Check,
+  Circle,
+  ClipboardList,
   Coffee,
   Copy,
   Download,
   Droplets,
   Eraser,
   EyeOff,
+  FilePlus,
   FilePlus2,
   FileText,
   FileUp,
@@ -18,6 +23,7 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  MessageSquarePlus,
   Minus,
   MousePointer2,
   PanelLeftClose,
@@ -30,11 +36,15 @@ import {
   RotateCw,
   Scissors,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
+  Stamp,
+  Strikethrough,
   Trash2,
   Type,
+  Underline,
   Undo2,
   Upload,
   X,
@@ -48,22 +58,28 @@ import type {
   EditorTool,
   ImageAnnotation,
   LineAnnotation,
+  NoteAnnotation,
   PageNumberOptions,
   PdfAnnotation,
+  PdfFormFieldInfo,
   TextAnnotation,
   WatermarkOptions,
 } from '../types';
 import { downloadBlob } from '../services/pdfSetup';
 import {
+  createBlankPageMeta,
   createQuickSampleEditorPdf,
   exportEditedPdf,
   exportSinglePagePdf,
+  inspectPdfFormFields,
   loadPdfPages,
   normalizeRotation,
+  renderBlankPageToCanvas,
   renderPageThumbnail,
   renderPdfPageToCanvas,
 } from '../services/pdfEditorEngine';
 import { SignatureModal } from './SignatureModal';
+import { StampPickerModal } from './StampPickerModal';
 
 export interface PdfEditorPageProps {
   initialFile?: File | null;
@@ -136,11 +152,16 @@ function getAnnotationBounds(ann: PdfAnnotation): { x: number; y: number; width:
     case 'whiteout':
     case 'redact':
     case 'highlight':
+    case 'underline':
+    case 'strikeout':
     case 'rect':
+    case 'ellipse':
     case 'image':
     case 'signature':
+    case 'stamp':
       return { x: ann.x, y: ann.y, width: ann.width, height: ann.height };
-    case 'line': {
+    case 'line':
+    case 'arrow': {
       const minX = Math.min(ann.x1, ann.x2);
       const minY = Math.min(ann.y1, ann.y2);
       return {
@@ -169,6 +190,8 @@ function getAnnotationBounds(ann: PdfAnnotation): { x: number; y: number; width:
         height: Math.max(10, maxY - minY),
       };
     }
+    case 'note':
+      return { x: ann.x, y: ann.y, width: 170, height: 64 };
     case 'text': {
       const lines = (ann.text || ' ').split(/\r?\n/);
       const maxChars = Math.max(...lines.map((l) => l.length), 1);
@@ -182,15 +205,21 @@ function getAnnotationBounds(ann: PdfAnnotation): { x: number; y: number; width:
 function translateAnnotation(ann: PdfAnnotation, dx: number, dy: number): PdfAnnotation {
   switch (ann.type) {
     case 'text':
+    case 'note':
       return { ...ann, x: ann.x + dx, y: ann.y + dy };
     case 'whiteout':
     case 'redact':
     case 'highlight':
+    case 'underline':
+    case 'strikeout':
     case 'rect':
+    case 'ellipse':
     case 'image':
     case 'signature':
+    case 'stamp':
       return { ...ann, x: ann.x + dx, y: ann.y + dy };
     case 'line':
+    case 'arrow':
       return {
         ...ann,
         x1: ann.x1 + dx,
@@ -221,20 +250,25 @@ function rotateAnnotationForPage(
     case 'whiteout':
     case 'redact':
     case 'highlight':
-    case 'rect': {
+    case 'underline':
+    case 'strikeout':
+    case 'rect':
+    case 'ellipse': {
       if (deltaDeg === 90) {
         return { ...ann, x: oldH - ann.y - ann.height, y: ann.x, width: ann.height, height: ann.width };
       }
       return { ...ann, x: ann.y, y: oldW - ann.x - ann.width, width: ann.height, height: ann.width };
     }
-    case 'line': {
+    case 'line':
+    case 'arrow': {
       const p1 = rotPt(ann.x1, ann.y1);
       const p2 = rotPt(ann.x2, ann.y2);
       return { ...ann, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
     }
     case 'draw':
       return { ...ann, points: ann.points.map((p) => rotPt(p.x, p.y)) };
-    case 'text': {
+    case 'text':
+    case 'note': {
       const p = rotPt(ann.x, ann.y);
       return {
         ...ann,
@@ -243,7 +277,8 @@ function rotateAnnotationForPage(
       };
     }
     case 'image':
-    case 'signature': {
+    case 'signature':
+    case 'stamp': {
       const center = rotPt(ann.x + ann.width / 2, ann.y + ann.height / 2);
       return {
         ...ann,
@@ -318,24 +353,33 @@ export function PdfEditorPage({
   const [strokeWidth, setStrokeWidth] = useState<number>(2);
   const [zoom, setZoom] = useState<number>(1.0);
 
-  // Extras: Watermark & Page numbers
+  // Extras: Watermark Pro, Page numbers & PhantomPDF Security/Forms
   const [watermark, setWatermark] = useState<WatermarkOptions>({
     enabled: false,
     text: 'BẢN NHÁP — NỘI BỘ',
     fontSize: 44,
     opacity: 0.2,
     color: '#64748b',
+    angle: 45,
+    tiled: false,
   });
   const [pageNumbers, setPageNumbers] = useState<PageNumberOptions>({
     enabled: false,
     position: 'bottom-center',
     format: 'Trang {page} / {total}',
   });
+  const [trueRedaction, setTrueRedaction] = useState<boolean>(true);
+  const [flattenForm, setFlattenForm] = useState<boolean>(false);
+  const [formFields, setFormFields] = useState<PdfFormFieldInfo[]>([]);
+  const [formValues, setFormValues] = useState<Record<string, string | boolean>>({});
+  const [isFormPanelOpen, setIsFormPanelOpen] = useState<boolean>(false);
   const [isExtrasOpen, setIsExtrasOpen] = useState<boolean>(false);
 
   // Interactive UI states
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [isSignatureModalOpen, setIsSignatureModalOpen] = useState<boolean>(false);
+  const [isStampModalOpen, setIsStampModalOpen] = useState<boolean>(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [inlineText, setInlineText] = useState<InlineTextDraft | null>(null);
   const [draftAnn, setDraftAnn] = useState<PdfAnnotation | null>(null);
   const [isDraggingEmptyDrop, setIsDraggingEmptyDrop] = useState<boolean>(false);
@@ -470,6 +514,15 @@ export function PdfEditorPage({
           setInlineText(null);
           setActiveTool('select');
           setDocumentName(pdfFiles[0].name);
+          // Detect AcroForm fields automatically (PhantomPDF Form Filler!)
+          const detectedFields = await inspectPdfFormFields(newBuffers[0]);
+          setFormFields(detectedFields);
+          const initVals: Record<string, string | boolean> = {};
+          detectedFields.forEach((f) => {
+            initVals[f.name] = f.value;
+          });
+          setFormValues(initVals);
+          setIsFormPanelOpen(false);
           // Auto-pick comfortable zoom based on viewport width
           const firstW = newPages[0].width || 595;
           const availW = Math.max(320, window.innerWidth - (window.innerWidth >= 1024 ? 320 : 48));
@@ -546,6 +599,13 @@ export function PdfEditorPage({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !activePage) return;
+
+    if (activePage.isBlank || activePage.sourceDocIndex < 0) {
+      renderBlankPageToCanvas(activePage.width, activePage.height, activePage.rotation, zoom, canvas);
+      setIsRenderingPage(false);
+      return;
+    }
+
     const buffer = sourceBuffers[activePage.sourceDocIndex];
     if (!buffer) return;
 
@@ -856,20 +916,55 @@ export function PdfEditorPage({
     setInlineText(null);
   };
 
-  // Insert signature or image onto active page
+  // Insert blank A4 page right after current page
+  const handleInsertBlankPage = () => {
+    pushUndoSnapshot();
+    const blank = createBlankPageMeta();
+    const insertAt = pages.length > 0 ? activePageIndex + 1 : 0;
+    setPages((prev) => {
+      const next = [...prev];
+      next.splice(insertAt, 0, blank);
+      return next;
+    });
+    setAnnotations((prev) =>
+      prev.map((a) => (a.pageIndex >= insertAt ? { ...a, pageIndex: a.pageIndex + 1 } : a))
+    );
+    setActivePageIndex(insertAt);
+    showToast('info', `Đã chèn thêm 1 trang trắng A4 ở vị trí trang ${insertAt + 1}.`);
+  };
+
+  // Reverse order of all pages (keep annotations mapped to their pages)
+  const handleReversePages = () => {
+    if (pages.length < 2) return;
+    pushUndoSnapshot();
+    const total = pages.length;
+    setPages((prev) => [...prev].reverse());
+    setAnnotations((prev) =>
+      prev.map((a) => ({ ...a, pageIndex: total - 1 - a.pageIndex }))
+    );
+    setActivePageIndex((curr) => total - 1 - curr);
+    showToast('info', `Đã đảo ngược thứ tự toàn bộ ${total} trang PDF.`);
+  };
+
+  // Insert signature, stamp or image onto active page
   const placeImageOnActivePage = useCallback(
-    async (dataUrl: string, kind: 'signature' | 'image') => {
+    async (dataUrl: string, kind: 'signature' | 'image' | 'stamp') => {
       if (!activePage) return;
       const dims = await getDataUrlDimensions(dataUrl);
-      const maxW = kind === 'signature' ? Math.min(180, activePage.width * 0.35) : Math.min(240, activePage.width * 0.45);
-      const maxH = kind === 'signature' ? 110 : 220;
+      const maxW =
+        kind === 'signature'
+          ? Math.min(180, activePage.width * 0.35)
+          : kind === 'stamp'
+          ? Math.min(185, activePage.width * 0.36)
+          : Math.min(240, activePage.width * 0.45);
+      const maxH = kind === 'signature' ? 110 : kind === 'stamp' ? 130 : 220;
       const ratio = Math.min(maxW / Math.max(1, dims.width), maxH / Math.max(1, dims.height), 1);
       const w = Math.max(40, Math.round(dims.width * ratio));
       const h = Math.max(24, Math.round(dims.height * ratio));
 
       pushUndoSnapshot();
       const newImg: ImageAnnotation = {
-        id: makeUid(kind === 'signature' ? 'sig' : 'img'),
+        id: makeUid(kind === 'signature' ? 'sig' : kind === 'stamp' ? 'stamp' : 'img'),
         pageIndex: activePageIndex,
         type: kind,
         x: Math.max(16, Math.round((activePage.width - w) / 2)),
@@ -885,6 +980,8 @@ export function PdfEditorPage({
         'info',
         kind === 'signature'
           ? 'Đã chèn chữ ký — kéo để di chuyển hoặc kéo góc để thay đổi kích thước.'
+          : kind === 'stamp'
+          ? 'Đã đóng con dấu — kéo để đặt đúng vị trí hoặc kéo góc đổi kích thước.'
           : 'Đã chèn hình ảnh — kéo để di chuyển hoặc kéo góc để thay đổi kích thước.'
       );
     },
@@ -917,7 +1014,12 @@ export function PdfEditorPage({
         pages,
         latestAnns,
         watermark,
-        pageNumbers
+        pageNumbers,
+        {
+          trueRedaction,
+          flattenForm,
+          formValues: formFields.length > 0 ? formValues : undefined,
+        }
       );
       const base = documentName.replace(/\.pdf$/i, '');
       downloadBlob(blob, `${base}-da-sua.pdf`);
@@ -986,7 +1088,11 @@ export function PdfEditorPage({
   const displayedStrokeWidth =
     selectedAnnotation &&
     (selectedAnnotation.type === 'rect' ||
+      selectedAnnotation.type === 'ellipse' ||
+      selectedAnnotation.type === 'underline' ||
+      selectedAnnotation.type === 'strikeout' ||
       selectedAnnotation.type === 'line' ||
+      selectedAnnotation.type === 'arrow' ||
       selectedAnnotation.type === 'draw')
       ? selectedAnnotation.strokeWidth ?? 2
       : strokeWidth;
@@ -1046,14 +1152,24 @@ export function PdfEditorPage({
     if (
       selectedAnnotation &&
       (selectedAnnotation.type === 'rect' ||
+        selectedAnnotation.type === 'ellipse' ||
+        selectedAnnotation.type === 'underline' ||
+        selectedAnnotation.type === 'strikeout' ||
         selectedAnnotation.type === 'line' ||
+        selectedAnnotation.type === 'arrow' ||
         selectedAnnotation.type === 'draw')
     ) {
       pushUndoSnapshot();
       setAnnotations((prev) =>
         prev.map((a) =>
           a.id === selectedAnnotation.id &&
-          (a.type === 'rect' || a.type === 'line' || a.type === 'draw')
+          (a.type === 'rect' ||
+            a.type === 'ellipse' ||
+            a.type === 'underline' ||
+            a.type === 'strikeout' ||
+            a.type === 'line' ||
+            a.type === 'arrow' ||
+            a.type === 'draw')
             ? { ...a, strokeWidth: safe }
             : a
         )
@@ -1108,12 +1224,37 @@ export function PdfEditorPage({
       return;
     }
 
+    if (activeTool === 'stamp') {
+      setIsStampModalOpen(true);
+      return;
+    }
+
+    if (activeTool === 'note') {
+      e.preventDefault();
+      pushUndoSnapshot();
+      const newNote: NoteAnnotation = {
+        id: makeUid('note'),
+        pageIndex: activePageIndex,
+        type: 'note',
+        x: clamp(pt.x, 8, Math.max(8, activePage.width - 175)),
+        y: clamp(pt.y, 8, Math.max(8, activePage.height - 70)),
+        author: 'Ghi chú',
+        text: 'Nhập nội dung ghi chú...',
+        color: '#d97706',
+      };
+      setAnnotations((prev) => [...prev, newNote]);
+      setSelectedAnnId(newNote.id);
+      setEditingNoteId(newNote.id);
+      setActiveTool('select');
+      return;
+    }
+
     if (activeTool === 'image') {
       insertImageInputRef.current?.click();
       return;
     }
 
-    // Drawing tools: whiteout, redact, highlight, rect, line, draw
+    // Drawing tools: whiteout, redact, highlight, underline, strikeout, rect, ellipse, line, arrow, draw
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     setSelectedAnnId(null);
@@ -1122,7 +1263,10 @@ export function PdfEditorPage({
       activeTool === 'whiteout' ||
       activeTool === 'redact' ||
       activeTool === 'highlight' ||
-      activeTool === 'rect'
+      activeTool === 'underline' ||
+      activeTool === 'strikeout' ||
+      activeTool === 'rect' ||
+      activeTool === 'ellipse'
     ) {
       const boxColor =
         activeTool === 'whiteout'
@@ -1131,6 +1275,10 @@ export function PdfEditorPage({
           ? '#000000'
           : activeTool === 'highlight'
           ? highlightColor
+          : activeTool === 'strikeout'
+          ? '#dc2626'
+          : activeTool === 'underline'
+          ? '#15803d'
           : inkColor;
 
       const box: BoxAnnotation = {
@@ -1142,7 +1290,13 @@ export function PdfEditorPage({
         width: 0,
         height: 0,
         color: boxColor,
-        strokeWidth: activeTool === 'rect' ? strokeWidth : undefined,
+        strokeWidth:
+          activeTool === 'rect' ||
+          activeTool === 'ellipse' ||
+          activeTool === 'underline' ||
+          activeTool === 'strikeout'
+            ? strokeWidth
+            : undefined,
         opacity: activeTool === 'highlight' ? 0.35 : 1,
       };
       setDraftAnn(box);
@@ -1155,11 +1309,11 @@ export function PdfEditorPage({
       return;
     }
 
-    if (activeTool === 'line') {
+    if (activeTool === 'line' || activeTool === 'arrow') {
       const line: LineAnnotation = {
-        id: makeUid('line'),
+        id: makeUid(activeTool),
         pageIndex: activePageIndex,
-        type: 'line',
+        type: activeTool,
         x1: pt.x,
         y1: pt.y,
         x2: pt.x,
@@ -1266,7 +1420,10 @@ export function PdfEditorPage({
         (prev.type === 'whiteout' ||
           prev.type === 'redact' ||
           prev.type === 'highlight' ||
-          prev.type === 'rect')
+          prev.type === 'underline' ||
+          prev.type === 'strikeout' ||
+          prev.type === 'rect' ||
+          prev.type === 'ellipse')
           ? { ...prev, x, y, width, height }
           : prev
       );
@@ -1284,7 +1441,9 @@ export function PdfEditorPage({
         x2 = clamp(session.startPdfX + Math.cos(snapped) * len, 0, activePage.width);
         y2 = clamp(session.startPdfY + Math.sin(snapped) * len, 0, activePage.height);
       }
-      setDraftAnn((prev) => (prev && prev.type === 'line' ? { ...prev, x2, y2 } : prev));
+      setDraftAnn((prev) =>
+        prev && (prev.type === 'line' || prev.type === 'arrow') ? { ...prev, x2, y2 } : prev
+      );
       return;
     }
 
@@ -1318,7 +1477,7 @@ export function PdfEditorPage({
       if (!session.hasMoved) return;
 
       const init = session.initialAnn;
-      if (init.type === 'line') {
+      if (init.type === 'line' || init.type === 'arrow') {
         const updated: LineAnnotation =
           session.handle === 'start'
             ? { ...init, x1: pt.x, y1: pt.y }
@@ -1331,12 +1490,18 @@ export function PdfEditorPage({
         init.type === 'whiteout' ||
         init.type === 'redact' ||
         init.type === 'highlight' ||
+        init.type === 'underline' ||
+        init.type === 'strikeout' ||
         init.type === 'rect' ||
+        init.type === 'ellipse' ||
         init.type === 'image' ||
-        init.type === 'signature'
+        init.type === 'signature' ||
+        init.type === 'stamp'
       ) {
         const minSize = 12;
-        const keepAspect = (init.type === 'image' || init.type === 'signature') && !e.shiftKey;
+        const keepAspect =
+          (init.type === 'image' || init.type === 'signature' || init.type === 'stamp') &&
+          !e.shiftKey;
         const aspect = init.width / Math.max(1, init.height);
 
         let x = init.x;
@@ -1396,10 +1561,13 @@ export function PdfEditorPage({
           draftAnn.type === 'whiteout' ||
           draftAnn.type === 'redact' ||
           draftAnn.type === 'highlight' ||
-          draftAnn.type === 'rect'
+          draftAnn.type === 'underline' ||
+          draftAnn.type === 'strikeout' ||
+          draftAnn.type === 'rect' ||
+          draftAnn.type === 'ellipse'
         ) {
           shouldCommit = draftAnn.width >= 4 && draftAnn.height >= 4;
-        } else if (draftAnn.type === 'line') {
+        } else if (draftAnn.type === 'line' || draftAnn.type === 'arrow') {
           shouldCommit = Math.hypot(draftAnn.x2 - draftAnn.x1, draftAnn.y2 - draftAnn.y1) >= 4;
         } else if (draftAnn.type === 'draw') {
           shouldCommit = draftAnn.points.length >= 2;
@@ -1439,26 +1607,37 @@ export function PdfEditorPage({
     { id: 'select', label: 'Chọn / Di chuyển', shortLabel: 'Chọn', icon: MousePointer2, hint: 'Chọn, di chuyển hoặc đổi kích thước đối tượng' },
     { id: 'text', label: 'Thêm chữ', shortLabel: 'Chữ', icon: Type, hint: 'Nhấp vào trang để gõ văn bản tiếng Việt có dấu' },
     { id: 'whiteout', label: 'Xóa trắng', shortLabel: 'Xóa trắng', icon: Eraser, hint: 'Kéo phủ nền trắng lên nội dung cũ' },
-    { id: 'redact', label: 'Che đen', shortLabel: 'Che đen', icon: EyeOff, hint: 'Kéo che đen vĩnh viễn dữ liệu nhạy cảm (CCCD, SĐT...)' },
+    { id: 'redact', label: 'Che đen bảo mật', shortLabel: 'Che đen', icon: EyeOff, hint: 'Bôi đen bảo mật (bật True Redact để hủy sạch lớp chữ gốc)' },
     { id: 'highlight', label: 'Tô sáng', shortLabel: 'Tô sáng', icon: Highlighter, hint: 'Kéo đánh dấu nổi bật đoạn văn bản quan trọng' },
+    { id: 'underline', label: 'Gạch chân', shortLabel: 'Gạch chân', icon: Underline, hint: 'Kéo gạch chân đoạn văn bản' },
+    { id: 'strikeout', label: 'Gạch ngang', shortLabel: 'Gạch bỏ', icon: Strikethrough, hint: 'Kéo gạch ngang bỏ đoạn văn bản' },
     { id: 'draw', label: 'Vẽ tay', shortLabel: 'Vẽ tay', icon: Pencil, hint: 'Vẽ nét tự do bằng chuột hoặc cảm ứng' },
     { id: 'rect', label: 'Khung', shortLabel: 'Khung', icon: Square, hint: 'Kéo vẽ khung viền hình chữ nhật' },
+    { id: 'ellipse', label: 'Hình tròn', shortLabel: 'Oval', icon: Circle, hint: 'Kéo vẽ hình tròn / hình elip khoanh vùng' },
     { id: 'line', label: 'Đường thẳng', shortLabel: 'Đường', icon: Minus, hint: 'Kéo vẽ đường thẳng (giữ Shift để thẳng góc)' },
-    { id: 'signature', label: 'Ký tên', shortLabel: 'Ký tên', icon: PenTool, hint: 'Vẽ chữ ký tay hoặc tải ảnh chữ ký / con dấu' },
-    { id: 'image', label: 'Chèn ảnh', shortLabel: 'Chèn ảnh', icon: ImagePlus, hint: 'Chèn hình ảnh PNG/JPG vào trang PDF' },
+    { id: 'arrow', label: 'Mũi tên', shortLabel: 'Mũi tên', icon: ArrowUpRight, hint: 'Kéo vẽ mũi tên chỉ dẫn (chuẩn PhantomPDF)' },
+    { id: 'note', label: 'Ghi chú dán', shortLabel: 'Ghi chú', icon: MessageSquarePlus, hint: 'Nhấp lên trang để gắn thẻ ghi chú nhận xét (Sticky Note)' },
+    { id: 'stamp', label: 'Con dấu', shortLabel: 'Con dấu', icon: Stamp, hint: 'Đóng dấu ĐÃ DUYỆT, ĐÃ THANH TOÁN, BẢN SAO hoặc tạo dấu tùy chỉnh' },
+    { id: 'signature', label: 'Ký tên', shortLabel: 'Ký tên', icon: PenTool, hint: 'Vẽ chữ ký tay hoặc tải ảnh chữ ký' },
+    { id: 'image', label: 'Chèn ảnh', shortLabel: 'Ảnh', icon: ImagePlus, hint: 'Chèn hình ảnh PNG/JPG vào trang PDF' },
   ];
 
   const showColorControl =
     activeTool === 'text' ||
     activeTool === 'highlight' ||
+    activeTool === 'underline' ||
+    activeTool === 'strikeout' ||
     activeTool === 'draw' ||
     activeTool === 'rect' ||
+    activeTool === 'ellipse' ||
     activeTool === 'line' ||
+    activeTool === 'arrow' ||
     (selectedAnnotation !== null &&
       selectedAnnotation.type !== 'whiteout' &&
       selectedAnnotation.type !== 'redact' &&
       selectedAnnotation.type !== 'image' &&
-      selectedAnnotation.type !== 'signature');
+      selectedAnnotation.type !== 'signature' &&
+      selectedAnnotation.type !== 'stamp');
 
   const showFontControl =
     activeTool === 'text' ||
@@ -1468,10 +1647,18 @@ export function PdfEditorPage({
   const showStrokeControl =
     activeTool === 'draw' ||
     activeTool === 'rect' ||
+    activeTool === 'ellipse' ||
+    activeTool === 'underline' ||
+    activeTool === 'strikeout' ||
     activeTool === 'line' ||
+    activeTool === 'arrow' ||
     selectedAnnotation?.type === 'draw' ||
     selectedAnnotation?.type === 'rect' ||
-    selectedAnnotation?.type === 'line';
+    selectedAnnotation?.type === 'ellipse' ||
+    selectedAnnotation?.type === 'underline' ||
+    selectedAnnotation?.type === 'strikeout' ||
+    selectedAnnotation?.type === 'line' ||
+    selectedAnnotation?.type === 'arrow';
 
   const activeSwatches =
     activeTool === 'highlight' || selectedAnnotation?.type === 'highlight'
@@ -1908,6 +2095,33 @@ export function PdfEditorPage({
                             />
                           </div>
                         </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-medium text-slate-500">
+                            Góc xoay: {watermark.angle ?? 45}°
+                          </label>
+                          <input
+                            type="range"
+                            min={-75}
+                            max={75}
+                            step={5}
+                            value={watermark.angle ?? 45}
+                            onChange={(e) =>
+                              setWatermark((prev) => ({ ...prev, angle: Number(e.target.value) }))
+                            }
+                            className="w-28 accent-blue-600"
+                          />
+                        </div>
+                        <label className="flex items-center justify-between text-[11px] font-medium text-slate-700 cursor-pointer">
+                          <span>Lặp lưới toàn trang (Tiled Grid)</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(watermark.tiled)}
+                            onChange={(e) =>
+                              setWatermark((prev) => ({ ...prev, tiled: e.target.checked }))
+                            }
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+                          />
+                        </label>
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-medium text-slate-500">Màu chữ chìm:</span>
                           <input
@@ -1988,9 +2202,56 @@ export function PdfEditorPage({
                       </div>
                     )}
                   </div>
+
+                  {/* PhantomPDF Security & Flatten Section */}
+                  <div className="mt-3 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                      <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                      Bảo mật khi xuất (PhantomPDF Pro)
+                    </div>
+                    <label className="flex items-start justify-between gap-2 text-[11px] text-slate-700 cursor-pointer">
+                      <span>
+                        <strong>Bôi đen vĩnh viễn (True Redact):</strong> hủy hoàn toàn lớp chữ ẩn dưới vùng che đen
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={trueRedaction}
+                        onChange={(e) => setTrueRedaction(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                      />
+                    </label>
+                    <label className="flex items-start justify-between gap-2 text-[11px] text-slate-700 cursor-pointer">
+                      <span>
+                        <strong>Làm phẳng biểu mẫu (Flatten):</strong> khóa cố định ô nhập AcroForm
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={flattenForm}
+                        onChange={(e) => setFlattenForm(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                      />
+                    </label>
+                  </div>
                 </div>
               )}
             </div>
+
+            {/* Interactive AcroForm Filler Button (appears automatically when PDF has form fields!) */}
+            {formFields.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsFormPanelOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  isFormPanelOpen
+                    ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
+                    : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                }`}
+                title="Điền trực tiếp các trường biểu mẫu PDF (AcroForm)"
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                <span>Biểu mẫu ({formFields.length})</span>
+              </button>
+            )}
 
             {/* Primary Export CTA */}
             <button
@@ -2026,6 +2287,11 @@ export function PdfEditorPage({
                     if (tool.id === 'signature') {
                       setActiveTool('signature');
                       setIsSignatureModalOpen(true);
+                      return;
+                    }
+                    if (tool.id === 'stamp') {
+                      setActiveTool('stamp');
+                      setIsStampModalOpen(true);
                       return;
                     }
                     if (tool.id === 'image') {
@@ -2207,19 +2473,42 @@ export function PdfEditorPage({
         {/* LEFT PAGE ORGANIZER SIDEBAR */}
         {isSidebarOpen && (
           <aside className="flex w-52 shrink-0 flex-col border-r border-slate-200 bg-white sm:w-56">
-            <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                Danh sách trang ({pages.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => mergeFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700"
-                title="Gộp thêm tệp PDF"
-              >
-                <Plus className="h-3 w-3" />
-                Gộp
-              </button>
+            <div className="border-b border-slate-100 px-3 py-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Trang ({pages.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => mergeFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+                  title="Gộp thêm tệp PDF"
+                >
+                  <Plus className="h-3 w-3" />
+                  Gộp PDF
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleInsertBlankPage}
+                  className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 cursor-pointer"
+                  title="Chèn thêm 1 trang trắng A4"
+                >
+                  <FilePlus className="h-3 w-3" />
+                  Trang trắng
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReversePages}
+                  disabled={pages.length < 2}
+                  className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-40 cursor-pointer"
+                  title="Đảo ngược thứ tự tất cả các trang"
+                >
+                  <ArrowDownUp className="h-3 w-3" />
+                  Đảo ngược
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-3 pb-24">
@@ -2388,21 +2677,40 @@ export function PdfEditorPage({
                   </div>
                 )}
 
-                {/* Watermark Live Preview (non-interactive) */}
+                {/* Watermark Live Preview (non-interactive, supports Angle + Tiled Grid!) */}
                 {watermark.enabled && watermark.text.trim() && (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
-                    <span
-                      className="whitespace-nowrap font-normal select-none"
-                      style={{
-                        color: watermark.color,
-                        opacity: watermark.opacity,
-                        fontSize: `${watermark.fontSize * zoom}px`,
-                        transform: 'rotate(-45deg)',
-                      }}
-                    >
-                      {watermark.text}
-                    </span>
-                  </div>
+                  watermark.tiled ? (
+                    <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-4 place-items-center overflow-hidden p-4">
+                      {Array.from({ length: 12 }).map((_, i) => (
+                        <span
+                          key={i}
+                          className="whitespace-nowrap font-normal select-none"
+                          style={{
+                            color: watermark.color,
+                            opacity: watermark.opacity,
+                            fontSize: `${Math.max(12, Math.min(34, watermark.fontSize * 0.62)) * zoom}px`,
+                            transform: `rotate(${-(watermark.angle ?? 45)}deg)`,
+                          }}
+                        >
+                          {watermark.text}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                      <span
+                        className="whitespace-nowrap font-normal select-none"
+                        style={{
+                          color: watermark.color,
+                          opacity: watermark.opacity,
+                          fontSize: `${watermark.fontSize * zoom}px`,
+                          transform: `rotate(${-(watermark.angle ?? 45)}deg)`,
+                        }}
+                      >
+                        {watermark.text}
+                      </span>
+                    </div>
+                  )
                 )}
 
                 {/* Page Number Live Preview (non-interactive) */}
@@ -2509,7 +2817,81 @@ export function PdfEditorPage({
                         );
                       }
 
-                      if (ann.type === 'line') {
+                      if (ann.type === 'ellipse') {
+                        return (
+                          <g
+                            key={ann.id}
+                            className={interactiveClass}
+                            onPointerDown={(e) => startMoveAnnotation(e, ann)}
+                          >
+                            <ellipse
+                              cx={ann.x + ann.width / 2}
+                              cy={ann.y + ann.height / 2}
+                              rx={Math.max(1, ann.width / 2)}
+                              ry={Math.max(1, ann.height / 2)}
+                              fill="transparent"
+                              stroke={ann.color}
+                              strokeWidth={ann.strokeWidth ?? 2}
+                            />
+                            <ellipse
+                              cx={ann.x + ann.width / 2}
+                              cy={ann.y + ann.height / 2}
+                              rx={Math.max(1, ann.width / 2)}
+                              ry={Math.max(1, ann.height / 2)}
+                              fill="transparent"
+                              stroke="transparent"
+                              strokeWidth={10}
+                            />
+                          </g>
+                        );
+                      }
+
+                      if (ann.type === 'underline' || ann.type === 'strikeout') {
+                        const yPos =
+                          ann.type === 'underline' ? ann.y + ann.height : ann.y + ann.height / 2;
+                        return (
+                          <g
+                            key={ann.id}
+                            className={interactiveClass}
+                            onPointerDown={(e) => startMoveAnnotation(e, ann)}
+                          >
+                            <rect
+                              x={ann.x}
+                              y={ann.y}
+                              width={Math.max(2, ann.width)}
+                              height={Math.max(4, ann.height)}
+                              fill="transparent"
+                            />
+                            <line
+                              x1={ann.x}
+                              y1={yPos}
+                              x2={ann.x + ann.width}
+                              y2={yPos}
+                              stroke={ann.color}
+                              strokeWidth={Math.max(1.5, ann.strokeWidth ?? 2)}
+                              strokeLinecap="round"
+                            />
+                          </g>
+                        );
+                      }
+
+                      if (ann.type === 'line' || ann.type === 'arrow') {
+                        let arrowHeadPts = '';
+                        if (ann.type === 'arrow') {
+                          const dx = ann.x2 - ann.x1;
+                          const dy = ann.y2 - ann.y1;
+                          const len = Math.hypot(dx, dy);
+                          if (len > 4) {
+                            const headLen = Math.max(9, Math.min(22, (ann.strokeWidth || 2) * 4.5));
+                            const angle = Math.atan2(dy, dx);
+                            const spread = Math.PI / 6;
+                            const lx = ann.x2 - headLen * Math.cos(angle - spread);
+                            const ly = ann.y2 - headLen * Math.sin(angle - spread);
+                            const rx = ann.x2 - headLen * Math.cos(angle + spread);
+                            const ry = ann.y2 - headLen * Math.sin(angle + spread);
+                            arrowHeadPts = `${lx},${ly} ${ann.x2},${ann.y2} ${rx},${ry}`;
+                          }
+                        }
                         return (
                           <g
                             key={ann.id}
@@ -2533,6 +2915,16 @@ export function PdfEditorPage({
                               strokeWidth={ann.strokeWidth}
                               strokeLinecap="round"
                             />
+                            {arrowHeadPts && (
+                              <polyline
+                                points={arrowHeadPts}
+                                fill="none"
+                                stroke={ann.color}
+                                strokeWidth={ann.strokeWidth}
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            )}
                           </g>
                         );
                       }
@@ -2574,7 +2966,7 @@ export function PdfEditorPage({
                     const isSel = ann.id === selectedAnnId;
                     const isEditingThisText = inlineText?.editingId === ann.id;
 
-                    if (ann.type === 'image' || ann.type === 'signature') {
+                    if (ann.type === 'image' || ann.type === 'signature' || ann.type === 'stamp') {
                       return (
                         <div
                           key={ann.id}
@@ -2593,10 +2985,81 @@ export function PdfEditorPage({
                         >
                           <img
                             src={ann.dataUrl}
-                            alt={ann.type === 'signature' ? 'Chữ ký' : 'Hình ảnh'}
+                            alt={
+                              ann.type === 'signature'
+                                ? 'Chữ ký'
+                                : ann.type === 'stamp'
+                                ? 'Con dấu'
+                                : 'Hình ảnh'
+                            }
                             className="h-full w-full object-fill select-none"
                             draggable={false}
                           />
+                        </div>
+                      );
+                    }
+
+                    if (ann.type === 'note') {
+                      const isEditingNote = editingNoteId === ann.id;
+                      return (
+                        <div
+                          key={ann.id}
+                          onPointerDown={(e) => {
+                            if (isEditingNote) {
+                              e.stopPropagation();
+                              return;
+                            }
+                            startMoveAnnotation(e, ann);
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            setEditingNoteId(ann.id);
+                          }}
+                          style={{
+                            left: `${ann.x * zoom}px`,
+                            top: `${ann.y * zoom}px`,
+                            width: `${Math.max(150, 175 * zoom)}px`,
+                          }}
+                          className={`absolute rounded-lg border-2 border-amber-400 bg-amber-50/95 shadow-md ${
+                            activeTool === 'select' || isEditingNote
+                              ? 'pointer-events-auto'
+                              : 'pointer-events-none'
+                          } ${isSel ? 'ring-2 ring-blue-500' : ''}`}
+                        >
+                          <div className="flex items-center justify-between bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-900 cursor-move rounded-t-md">
+                            <span>📌 {ann.author}</span>
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => setEditingNoteId(isEditingNote ? null : ann.id)}
+                              className="text-[10px] underline hover:text-amber-950 cursor-pointer"
+                            >
+                              {isEditingNote ? 'Xong' : 'Sửa'}
+                            </button>
+                          </div>
+                          {isEditingNote ? (
+                            <textarea
+                              autoFocus
+                              rows={3}
+                              value={ann.text}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const nextTxt = e.target.value;
+                                setAnnotations((prev) =>
+                                  prev.map((item) =>
+                                    item.id === ann.id && item.type === 'note'
+                                      ? { ...item, text: nextTxt }
+                                      : item
+                                  )
+                                );
+                              }}
+                              className="w-full resize-none bg-transparent p-2 text-xs text-slate-800 focus:outline-none"
+                            />
+                          ) : (
+                            <div className="p-2 text-xs text-slate-800 whitespace-pre-wrap break-words leading-snug">
+                              {ann.text}
+                            </div>
+                          )}
                         </div>
                       );
                     }
@@ -2643,14 +3106,22 @@ export function PdfEditorPage({
                         ann.type === 'whiteout' ||
                         ann.type === 'redact' ||
                         ann.type === 'highlight' ||
+                        ann.type === 'underline' ||
+                        ann.type === 'strikeout' ||
                         ann.type === 'rect' ||
+                        ann.type === 'ellipse' ||
                         ann.type === 'image' ||
-                        ann.type === 'signature';
+                        ann.type === 'signature' ||
+                        ann.type === 'stamp';
 
                       return (
                         <>
                           {/* Bounding selection frame for SVG items */}
-                          {ann.type !== 'image' && ann.type !== 'signature' && ann.type !== 'text' && (
+                          {ann.type !== 'image' &&
+                            ann.type !== 'signature' &&
+                            ann.type !== 'stamp' &&
+                            ann.type !== 'note' &&
+                            ann.type !== 'text' && (
                             <div
                               style={{
                                 left: `${bounds.x * zoom - 2}px`,
@@ -2684,8 +3155,8 @@ export function PdfEditorPage({
                               />
                             ))}
 
-                          {/* Endpoint Handles for lines */}
-                          {ann.type === 'line' && (
+                          {/* Endpoint Handles for lines & arrows */}
+                          {(ann.type === 'line' || ann.type === 'arrow') && (
                             <>
                               <div
                                 onPointerDown={(e) => startResizeAnnotation(e, ann, 'start')}
@@ -2817,6 +3288,86 @@ export function PdfEditorPage({
             ).
           </div>
         </section>
+
+        {/* RIGHT ACROFORM FILLER SIDEBAR (Auto-detected fillable PDF forms!) */}
+        {isFormPanelOpen && formFields.length > 0 && (
+          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-200 bg-white">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="h-4 w-4 text-indigo-600" />
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                  Điền Biểu Mẫu ({formFields.length})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFormPanelOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 pb-24">
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Giá trị điền ở đây sẽ được lưu thẳng vào các trường AcroForm của file PDF khi bạn bấm{' '}
+                <strong>Xuất &amp; Tải PDF</strong>.
+              </p>
+              {formFields.map((field) => (
+                <div key={field.name} className="space-y-1">
+                  <label className="block text-xs font-semibold text-slate-700 break-all">
+                    {field.name}
+                  </label>
+                  {field.type === 'checkbox' ? (
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(formValues[field.name])}
+                        onChange={(e) =>
+                          setFormValues((prev) => ({ ...prev, [field.name]: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>Đánh dấu chọn</span>
+                    </label>
+                  ) : field.type === 'dropdown' || field.type === 'radio' ? (
+                    <select
+                      value={String(formValues[field.name] ?? '')}
+                      onChange={(e) =>
+                        setFormValues((prev) => ({ ...prev, [field.name]: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">-- Chọn giá trị --</option>
+                      {(field.options ?? []).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={String(formValues[field.name] ?? '')}
+                      onChange={(e) =>
+                        setFormValues((prev) => ({ ...prev, [field.name]: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    />
+                  )}
+                </div>
+              ))}
+              <label className="mt-4 flex items-start gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 text-[11px] text-indigo-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={flattenForm}
+                  onChange={(e) => setFlattenForm(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-indigo-300 text-indigo-600"
+                />
+                <span>Làm phẳng biểu mẫu (Flatten) để khóa không cho sửa sau khi xuất</span>
+              </label>
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Signature Modal */}
@@ -2830,6 +3381,20 @@ export function PdfEditorPage({
         }}
         onConfirm={(dataUrl) => {
           placeImageOnActivePage(dataUrl, 'signature');
+        }}
+      />
+
+      {/* Dynamic Vietnamese Stamp Picker Modal */}
+      <StampPickerModal
+        isOpen={isStampModalOpen}
+        onClose={() => {
+          setIsStampModalOpen(false);
+          if (activeTool === 'stamp') {
+            setActiveTool('select');
+          }
+        }}
+        onSelectStamp={(dataUrl) => {
+          placeImageOnActivePage(dataUrl, 'stamp');
         }}
       />
     </div>

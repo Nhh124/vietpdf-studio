@@ -1,8 +1,12 @@
 import {
+  PDFCheckBox,
   PDFDocument,
+  PDFDropdown,
   PDFFont,
   PDFImage,
   PDFPage,
+  PDFRadioGroup,
+  PDFTextField,
   StandardFonts,
   LineCapStyle,
   degrees,
@@ -11,9 +15,11 @@ import {
 import fontkit from '@pdf-lib/fontkit';
 import { pdfjsLib, loadVietnameseFontBytes } from './pdfSetup';
 import type {
+  EditorExportSecurityOptions,
   EditorPageMeta,
   PageNumberOptions,
   PdfAnnotation,
+  PdfFormFieldInfo,
   WatermarkOptions,
 } from '../types';
 
@@ -192,6 +198,216 @@ export async function loadPdfPages(
   }
 
   return results;
+}
+
+/**
+ * Create metadata for a fresh blank A4 page (with clean white thumbnail).
+ */
+export function createBlankPageMeta(width = 595.28, height = 841.89): EditorPageMeta {
+  let thumb = '';
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = Math.round((160 * height) / width);
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, c.width - 2, c.height - 2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TRANG TRẮNG A4', c.width / 2, c.height / 2);
+      thumb = c.toDataURL('image/png');
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  return {
+    id: makeId('blank'),
+    sourceDocIndex: -1,
+    sourcePageIndex: -1,
+    rotation: 0,
+    width,
+    height,
+    thumbnailUrl: thumb,
+    isBlank: true,
+  };
+}
+
+/**
+ * Render a blank page onto an HTMLCanvasElement at the given CSS scale.
+ */
+export function renderBlankPageToCanvas(
+  widthPt: number,
+  heightPt: number,
+  rotation: number,
+  scale: number,
+  canvas: HTMLCanvasElement
+): { width: number; height: number } {
+  const rot = normalizeRotation(rotation);
+  const wPt = rot === 90 || rot === 270 ? heightPt : widthPt;
+  const hPt = rot === 90 || rot === 270 ? widthPt : heightPt;
+  const safeScale = Math.max(0.25, Math.min(4, scale));
+  const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+  const cssW = wPt * safeScale;
+  const cssH = hPt * safeScale;
+  canvas.width = Math.max(1, Math.floor(cssW * dpr));
+  canvas.height = Math.max(1, Math.floor(cssH * dpr));
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  return { width: cssW, height: cssH };
+}
+
+/**
+ * Inspect interactive AcroForm fields from a PDF buffer (Foxit PhantomPDF Form Filler!).
+ */
+export async function inspectPdfFormFields(pdfBytes: Uint8Array): Promise<PdfFormFieldInfo[]> {
+  try {
+    const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const form = doc.getForm();
+    const fields = form.getFields();
+    const out: PdfFormFieldInfo[] = [];
+
+    for (const field of fields) {
+      const name = field.getName();
+      if (field instanceof PDFTextField) {
+        out.push({ name, type: 'text', value: field.getText() || '' });
+      } else if (field instanceof PDFCheckBox) {
+        out.push({ name, type: 'checkbox', value: field.isChecked() });
+      } else if (field instanceof PDFDropdown) {
+        const selected = field.getSelected();
+        out.push({
+          name,
+          type: 'dropdown',
+          value: selected[0] || '',
+          options: field.getOptions(),
+        });
+      } else if (field instanceof PDFRadioGroup) {
+        out.push({
+          name,
+          type: 'radio',
+          value: field.getSelected() || '',
+          options: field.getOptions(),
+        });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export interface StampGeneratorOptions {
+  label: string;
+  subtitle?: string;
+  color: string;
+  style: 'rect' | 'circle';
+  includeDate: boolean;
+}
+
+/**
+ * Generates a high-DPI transparent PNG stamp (Vietnamese administrative rectangular or circular seal).
+ */
+export function generateStampDataUrl(opts: StampGeneratorOptions): {
+  dataUrl: string;
+  aspectRatio: number;
+} {
+  const now = new Date();
+  const dateStr = `Ngày ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+  const sub = [opts.subtitle?.trim(), opts.includeDate ? dateStr : ''].filter(Boolean).join(' • ');
+  const text = (opts.label || 'ĐÃ DUYỆT').trim().toUpperCase();
+
+  const canvas = document.createElement('canvas');
+  if (opts.style === 'circle') {
+    canvas.width = 440;
+    canvas.height = 440;
+    const ctx = canvas.getContext('2d')!;
+    const cx = 220;
+    const cy = 220;
+    ctx.strokeStyle = opts.color;
+    ctx.fillStyle = opts.color;
+
+    // Outer & inner concentric rings
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 198, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 182, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 126, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Decorative stars
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★', cx, 64);
+    ctx.fillText('★', cx, 378);
+
+    // Center bold stamp title
+    const mainFont = text.length > 14 ? 30 : text.length > 10 ? 36 : 44;
+    ctx.font = `900 ${mainFont}px "Segoe UI", Arial, sans-serif`;
+    ctx.fillText(text, cx, sub ? cy - 12 : cy, 232);
+
+    if (sub) {
+      ctx.font = '700 20px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(sub, cx, cy + 32, 224);
+    }
+
+    const dataUrl = canvas.toDataURL('image/png');
+    canvas.width = 0;
+    canvas.height = 0;
+    return { dataUrl, aspectRatio: 1 };
+  }
+
+  // Rectangular double-border official Vietnamese office stamp
+  canvas.width = 620;
+  canvas.height = 230;
+  const ctx = canvas.getContext('2d')!;
+  ctx.strokeStyle = opts.color;
+  ctx.fillStyle = opts.color;
+
+  // Soft translucent tint behind stamp text
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.fillRect(16, 16, 588, 198);
+  ctx.restore();
+
+  // Outer thick border + inner thin border
+  ctx.lineWidth = 9;
+  ctx.strokeRect(14, 14, 592, 202);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(28, 28, 564, 174);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fontSize = text.length > 18 ? 42 : text.length > 12 ? 52 : 62;
+  ctx.font = `900 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+  ctx.fillText(text, 310, sub ? 96 : 116, 530);
+
+  if (sub) {
+    ctx.font = '700 26px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(sub, 310, 158, 530);
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  canvas.width = 0;
+  canvas.height = 0;
+  return { dataUrl, aspectRatio: 620 / 230 };
 }
 
 /**
@@ -453,15 +669,140 @@ async function drawAnnotationOnPage(
       break;
     }
 
-    case 'line': {
+    case 'ellipse': {
+      const rx = Math.max(2, (ann.width * sx) / 2);
+      const ry = Math.max(2, (ann.height * sy) / 2);
+      const center = pt((ann.x + ann.width / 2) * sx, (ann.y + ann.height / 2) * sy);
+      const isRotated90 = rot === 90 || rot === 270;
+      page.drawEllipse({
+        x: center.x,
+        y: center.y,
+        xScale: isRotated90 ? ry : rx,
+        yScale: isRotated90 ? rx : ry,
+        borderColor: hexToRgb(ann.color),
+        borderWidth: Math.max(0.5, (ann.strokeWidth ?? 2) * ((sx + sy) / 2)),
+        borderOpacity: ann.opacity ?? 1,
+      });
+      break;
+    }
+
+    case 'underline': {
+      const thickness = Math.max(1.2, (ann.strokeWidth ?? 2) * ((sx + sy) / 2));
+      const yLine = (ann.y + ann.height) * sy;
+      page.drawLine({
+        start: pt(ann.x * sx, yLine),
+        end: pt((ann.x + ann.width) * sx, yLine),
+        thickness,
+        color: hexToRgb(ann.color),
+        lineCap: LineCapStyle.Round,
+      });
+      break;
+    }
+
+    case 'strikeout': {
+      const thickness = Math.max(1.2, (ann.strokeWidth ?? 2) * ((sx + sy) / 2));
+      const yMid = (ann.y + ann.height / 2) * sy;
+      page.drawLine({
+        start: pt(ann.x * sx, yMid),
+        end: pt((ann.x + ann.width) * sx, yMid),
+        thickness,
+        color: hexToRgb(ann.color),
+        lineCap: LineCapStyle.Round,
+      });
+      break;
+    }
+
+    case 'line':
+    case 'arrow': {
       const start = pt(ann.x1 * sx, ann.y1 * sy);
       const end = pt(ann.x2 * sx, ann.y2 * sy);
+      const thickness = Math.max(0.5, (ann.strokeWidth || 2) * ((sx + sy) / 2));
+      const color = hexToRgb(ann.color);
       page.drawLine({
         start,
         end,
-        thickness: Math.max(0.5, (ann.strokeWidth || 2) * ((sx + sy) / 2)),
-        color: hexToRgb(ann.color),
+        thickness,
+        color,
         lineCap: LineCapStyle.Round,
+      });
+
+      if (ann.type === 'arrow') {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 4) {
+          const headLen = Math.max(8, Math.min(22, thickness * 4.5));
+          const angle = Math.atan2(dy, dx);
+          const spread = Math.PI / 6;
+          const leftPt = {
+            x: end.x - headLen * Math.cos(angle - spread),
+            y: end.y - headLen * Math.sin(angle - spread),
+          };
+          const rightPt = {
+            x: end.x - headLen * Math.cos(angle + spread),
+            y: end.y - headLen * Math.sin(angle + spread),
+          };
+          page.drawLine({ start: end, end: leftPt, thickness, color, lineCap: LineCapStyle.Round });
+          page.drawLine({ start: end, end: rightPt, thickness, color, lineCap: LineCapStyle.Round });
+        }
+      }
+      break;
+    }
+
+    case 'note': {
+      const noteText = (ann.text || '').trim();
+      const safeBody = isUnicodeFont ? noteText : sanitizeForWinAnsi(noteText);
+      const safeAuthor = isUnicodeFont ? (ann.author || 'Ghi chú') : sanitizeForWinAnsi(ann.author || 'Ghi chu');
+      const cardW = Math.min(220, Math.max(125, safeBody.length * 4.8 + 26));
+      const wrappedLines: string[] = [];
+      const words = safeBody.split(/\s+/).filter(Boolean);
+      let line = '';
+      for (const w of words) {
+        const cand = line ? `${line} ${w}` : w;
+        if (cand.length > 30 && line) {
+          wrappedLines.push(line);
+          line = w;
+        } else {
+          line = cand;
+        }
+      }
+      if (line) wrappedLines.push(line);
+      if (wrappedLines.length === 0) wrappedLines.push('(Ghi chú)');
+
+      const cardH = 26 + wrappedLines.length * 12;
+      const bl = pt(ann.x * sx, (ann.y + cardH) * sy);
+      page.drawRectangle({
+        x: bl.x,
+        y: bl.y,
+        width: cardW * sx,
+        height: cardH * sy,
+        color: rgb(1, 0.98, 0.8),
+        borderColor: hexToRgb(ann.color || '#d97706'),
+        borderWidth: 1.2,
+        opacity: 0.96,
+        rotate: objRot,
+      });
+
+      const hdrPos = pt((ann.x + 6) * sx, (ann.y + 13) * sy);
+      page.drawText(`${safeAuthor}:`, {
+        x: hdrPos.x,
+        y: hdrPos.y,
+        size: 8.5 * sy,
+        font,
+        color: hexToRgb(ann.color || '#b45309'),
+        rotate: objRot,
+      });
+
+      wrappedLines.slice(0, 6).forEach((ln, idx) => {
+        const lPos = pt((ann.x + 6) * sx, (ann.y + 25 + idx * 11.5) * sy);
+        page.drawText(ln, {
+          x: lPos.x,
+          y: lPos.y,
+          size: 8.5 * sy,
+          font,
+          color: rgb(0.15, 0.2, 0.28),
+          rotate: objRot,
+        });
       });
       break;
     }
@@ -498,7 +839,8 @@ async function drawAnnotationOnPage(
     }
 
     case 'image':
-    case 'signature': {
+    case 'signature':
+    case 'stamp': {
       if (!ann.dataUrl) return;
       const embedded = await embedImageFromDataUrl(outDoc, ann.dataUrl, imageCache);
       const w = Math.max(2, ann.width * sx);
@@ -525,7 +867,8 @@ export async function exportEditedPdf(
   pages: EditorPageMeta[],
   annotations: PdfAnnotation[],
   watermark: WatermarkOptions,
-  pageNumbers: PageNumberOptions
+  pageNumbers: PageNumberOptions,
+  securityOptions?: EditorExportSecurityOptions
 ): Promise<Blob> {
   if (pages.length === 0) {
     throw new Error('Không có trang PDF nào để xuất.');
@@ -549,7 +892,7 @@ export async function exportEditedPdf(
     font = await outDoc.embedFont(StandardFonts.Helvetica);
   }
 
-  // Cache parsed source PDFDocuments by sourceDocIndex
+  // Cache parsed source PDFDocuments by sourceDocIndex (apply AcroForm edits + optional flatten on primary doc!)
   const sourceDocsCache = new Map<number, PDFDocument>();
   const getSourceDoc = async (docIdx: number): Promise<PDFDocument> => {
     const existing = sourceDocsCache.get(docIdx);
@@ -559,18 +902,51 @@ export async function exportEditedPdf(
       throw new Error(`Thiếu dữ liệu PDF nguồn #${docIdx + 1}.`);
     }
     const loaded = await PDFDocument.load(raw, { ignoreEncryption: true });
+
+    // Apply filled AcroForm values & optional flatten on doc 0
+    if (docIdx === 0 && (securityOptions?.formValues || securityOptions?.flattenForm)) {
+      try {
+        const form = loaded.getForm();
+        if (securityOptions.formValues) {
+          for (const [fName, fVal] of Object.entries(securityOptions.formValues)) {
+            try {
+              const field = form.getField(fName);
+              if (field instanceof PDFTextField && typeof fVal === 'string') {
+                field.setText(fVal);
+              } else if (field instanceof PDFCheckBox && typeof fVal === 'boolean') {
+                if (fVal) field.check();
+                else field.uncheck();
+              } else if (field instanceof PDFDropdown && typeof fVal === 'string' && fVal) {
+                field.select(fVal);
+              } else if (field instanceof PDFRadioGroup && typeof fVal === 'string' && fVal) {
+                field.select(fVal);
+              }
+            } catch {
+              // Skip individual read-only field
+            }
+          }
+        }
+        if (securityOptions.flattenForm) {
+          form.flatten();
+        }
+      } catch {
+        // Document has no AcroForm
+      }
+    }
+
     sourceDocsCache.set(docIdx, loaded);
     return loaded;
   };
 
   // Group annotations by 0-based pageIndex in current page list
   const annotationsByPage = new Map<number, PdfAnnotation[]>();
+  const redactedPageIndices = new Set<number>();
   for (const ann of annotations) {
     const list = annotationsByPage.get(ann.pageIndex);
-    if (list) {
-      list.push(ann);
-    } else {
-      annotationsByPage.set(ann.pageIndex, [ann]);
+    if (list) list.push(ann);
+    else annotationsByPage.set(ann.pageIndex, [ann]);
+    if (ann.type === 'redact') {
+      redactedPageIndices.add(ann.pageIndex);
     }
   }
 
@@ -579,9 +955,16 @@ export async function exportEditedPdf(
 
   for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
     const meta = pages[pageIdx];
-    const srcDoc = await getSourceDoc(meta.sourceDocIndex);
-    const [copiedPage] = await outDoc.copyPages(srcDoc, [meta.sourcePageIndex]);
-    outDoc.addPage(copiedPage);
+    let copiedPage: PDFPage;
+
+    if (meta.isBlank || meta.sourceDocIndex < 0) {
+      copiedPage = outDoc.addPage([meta.width || 595.28, meta.height || 841.89]);
+    } else {
+      const srcDoc = await getSourceDoc(meta.sourceDocIndex);
+      const [p] = await outDoc.copyPages(srcDoc, [meta.sourcePageIndex]);
+      outDoc.addPage(p);
+      copiedPage = p;
+    }
 
     const rot = normalizeRotation(meta.rotation);
     copiedPage.setRotation(degrees(rot));
@@ -611,29 +994,48 @@ export async function exportEditedPdf(
       });
     }
 
-    // 2. Draw optional diagonal watermark across the page
+    // 2. Draw optional Watermark Pro (custom angle + optional tiled grid!)
     if (watermark.enabled && watermark.text.trim()) {
       const wmText = isUnicodeFont ? watermark.text.trim() : sanitizeForWinAnsi(watermark.text.trim());
       const wmSize = Math.max(12, Math.min(120, watermark.fontSize || 42));
       const wmOpacity = Math.max(0.05, Math.min(0.85, watermark.opacity ?? 0.2));
       const wmColor = hexToRgb(watermark.color || '#64748b');
+      const wmAngle = watermark.angle ?? 45;
+      const radWm = (wmAngle * Math.PI) / 180;
+      const cosWm = Math.cos(radWm);
+      const sinWm = Math.sin(radWm);
       const textWidth = font.widthOfTextAtSize(wmText, wmSize);
 
-      const cx = viewW / 2;
-      const cy = viewH / 2;
-      const startVx = cx - (textWidth / 2) * Math.SQRT1_2 + wmSize * 0.35 * Math.SQRT1_2;
-      const startVy = cy + (textWidth / 2) * Math.SQRT1_2 + wmSize * 0.35 * Math.SQRT1_2;
-      const pos = visualToPdf(startVx, startVy, rawW, rawH, rot, ox, oy);
+      const drawSingleWmAt = (cx: number, cy: number, size: number) => {
+        const tw = (textWidth * size) / wmSize;
+        const startVx = cx - (tw / 2) * cosWm + size * 0.35 * sinWm;
+        const startVy = cy + (tw / 2) * sinWm + size * 0.35 * cosWm;
+        const pos = visualToPdf(startVx, startVy, rawW, rawH, rot, ox, oy);
+        copiedPage.drawText(wmText, {
+          x: pos.x,
+          y: pos.y,
+          size,
+          font,
+          color: wmColor,
+          opacity: wmOpacity,
+          rotate: degrees((rot + wmAngle + 360) % 360),
+        });
+      };
 
-      copiedPage.drawText(wmText, {
-        x: pos.x,
-        y: pos.y,
-        size: wmSize,
-        font,
-        color: wmColor,
-        opacity: wmOpacity,
-        rotate: degrees((rot + 45) % 360),
-      });
+      if (watermark.tiled) {
+        const tiledSize = Math.max(12, Math.min(34, wmSize * 0.62));
+        const cols = 3;
+        const rows = 4;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = ((c + 0.5) / cols) * viewW;
+            const cy = ((r + 0.5) / rows) * viewH;
+            drawSingleWmAt(cx, cy, tiledSize);
+          }
+        }
+      } else {
+        drawSingleWmAt(viewW / 2, viewH / 2, wmSize);
+      }
     }
 
     // 3. Draw optional page numbers ("Trang X / Y")
@@ -669,7 +1071,54 @@ export async function exportEditedPdf(
     }
   }
 
-  const savedBytes = await outDoc.save();
+  let savedBytes = await outDoc.save();
+
+  // 4. TRUE IRREVERSIBLE REDACTION (Foxit PhantomPDF Security Pro!):
+  // Rasterizes ONLY pages containing redaction boxes at crisp 2.6x (~190 DPI) so underlying sensitive text is 100% destroyed!
+  if (securityOptions?.trueRedaction && redactedPageIndices.size > 0 && typeof document !== 'undefined') {
+    const jsDoc = await pdfjsLib.getDocument({ data: savedBytes.slice() }).promise;
+    const finalDoc = await PDFDocument.create();
+    const intermediateDoc = await PDFDocument.load(savedBytes);
+
+    try {
+      for (let i = 0; i < totalPages; i++) {
+        if (!redactedPageIndices.has(i)) {
+          const [p] = await finalDoc.copyPages(intermediateDoc, [i]);
+          finalDoc.addPage(p);
+          continue;
+        }
+        const jsPage = await jsDoc.getPage(i + 1);
+        const baseVp = jsPage.getViewport({ scale: 1 });
+        const renderVp = jsPage.getViewport({ scale: 2.6 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(renderVp.width));
+        canvas.height = Math.max(1, Math.round(renderVp.height));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D không khả dụng khi bôi đen vĩnh viễn.');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await jsPage.render({ canvasContext: ctx, viewport: renderVp }).promise;
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+        const m = /^data:image\/jpeg;base64,(.+)$/i.exec(dataUrl);
+        if (m) {
+          const bin = atob(m[1]);
+          const jpgBytes = new Uint8Array(bin.length);
+          for (let b = 0; b < bin.length; b++) jpgBytes[b] = bin.charCodeAt(b);
+          const embedded = await finalDoc.embedJpg(jpgBytes);
+          const flatPage = finalDoc.addPage([baseVp.width, baseVp.height]);
+          flatPage.drawImage(embedded, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
+        }
+        canvas.width = 0;
+        canvas.height = 0;
+        jsPage.cleanup();
+      }
+      savedBytes = await finalDoc.save();
+    } finally {
+      await jsDoc.destroy();
+    }
+  }
+
   return new Blob([new Uint8Array(savedBytes)], { type: 'application/pdf' });
 }
 

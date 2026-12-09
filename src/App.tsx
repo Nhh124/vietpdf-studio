@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   type AppRoute,
   type ConvertTarget,
+  type PdfProToolId,
   type PolicyTab,
 } from './types';
 import { Navbar } from './components/Navbar';
@@ -10,6 +11,7 @@ import { Footer } from './components/Footer';
 import { ConvertPage } from './components/ConvertPage';
 import { ImageToExcelPage } from './components/ImageToExcelPage';
 import { PdfEditorPage } from './components/PdfEditorPage';
+import { PdfProToolsPage } from './components/PdfProToolsPage';
 import { PolicyPage } from './components/PolicyPage';
 import { FloatingQrWidget } from './components/FloatingQrWidget';
 import { DonateModal } from './components/DonateModal';
@@ -19,7 +21,21 @@ interface ParsedHashRoute {
   route: AppRoute;
   convertTarget?: ConvertTarget;
   policyTab?: PolicyTab;
+  proTool?: PdfProToolId;
 }
+
+const VALID_PRO_TOOLS: PdfProToolId[] = [
+  'merge',
+  'split',
+  'compress',
+  'img-to-pdf',
+  'pdf-to-img',
+  'protect',
+  'searchable-ocr',
+  'compare',
+  'bates-header',
+  'crop-meta',
+];
 
 function parseHash(rawHash: string): ParsedHashRoute {
   const cleaned = rawHash
@@ -29,6 +45,14 @@ function parseHash(rawHash: string): ParsedHashRoute {
     .replace(/\/+$/, '');
 
   const normalized = cleaned === '' ? '/' : cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+
+  if (normalized.startsWith('/tools/')) {
+    const toolSlug = normalized.slice('/tools/'.length) as PdfProToolId;
+    if (VALID_PRO_TOOLS.includes(toolSlug)) {
+      return { route: 'tools', proTool: toolSlug };
+    }
+    return { route: 'tools', proTool: 'merge' };
+  }
 
   switch (normalized) {
     case '/':
@@ -45,6 +69,9 @@ function parseHash(rawHash: string): ParsedHashRoute {
       return { route: 'image-excel' };
     case '/editor':
       return { route: 'editor' };
+    case '/tools':
+    case '/pro':
+      return { route: 'tools', proTool: 'merge' };
     case '/policy':
       return { route: 'policy', policyTab: 'privacy' };
     case '/privacy':
@@ -65,6 +92,7 @@ const ROUTE_TO_HASH: Record<AppRoute, string> = {
   convert: '#/convert',
   'image-excel': '#/image-excel',
   editor: '#/editor',
+  tools: '#/tools',
   policy: '#/policy',
 };
 
@@ -76,10 +104,11 @@ const POLICY_TAB_TO_HASH: Record<PolicyTab, string> = {
 };
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
-  home: 'VietPDF Studio — Chuyển đổi PDF sang Excel, Word, Scan Ảnh & Sửa PDF',
+  home: 'VietPDF Studio — Bộ Công Cụ PDF Pro Chuẩn PhantomPDF Miễn Phí 100% Cục Bộ',
   convert: 'Chuyển đổi PDF sang Excel (.xlsx) & Word (.docx) — VietPDF Studio',
   'image-excel': 'Scan Hình Ảnh thành Excel (.xlsx) — Lọc dấu đỏ & Đối soát 101% — VietPDF Studio',
-  editor: 'Trình sửa PDF trực tuyến (Tiếng Việt & Ký tên) — VietPDF Studio',
+  editor: 'Trình sửa PDF Pro (Con dấu, True Redact, Biểu mẫu & Ký tên) — VietPDF Studio',
+  tools: 'Hộp Công Cụ PDF Pro (Gộp, Tách, Nén, Mật khẩu, OCR, So sánh, Bates) — VietPDF Studio',
   policy: 'Chính sách Bảo mật & Pháp lý — VietPDF Studio',
 };
 
@@ -95,6 +124,9 @@ export function App() {
   const [policyTab, setPolicyTab] = useState<PolicyTab>(
     initialParsed.policyTab ?? 'privacy'
   );
+  const [proTool, setProTool] = useState<PdfProToolId>(
+    initialParsed.proTool ?? 'merge'
+  );
   const [editorInitialFile, setEditorInitialFile] = useState<File | null>(null);
   const [isDonateOpen, setIsDonateOpen] = useState(false);
 
@@ -108,6 +140,9 @@ export function App() {
       }
       if (parsed.policyTab) {
         setPolicyTab(parsed.policyTab);
+      }
+      if (parsed.proTool) {
+        setProTool(parsed.proTool);
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
@@ -172,6 +207,15 @@ export function App() {
     [setHashSafely]
   );
 
+  const handleOpenProTool = useCallback(
+    (tool: PdfProToolId) => {
+      setProTool(tool);
+      setRoute('tools');
+      setHashSafely(`#/tools/${tool}`);
+    },
+    [setHashSafely]
+  );
+
   const handleOpenDonate = useCallback(() => {
     setIsDonateOpen(true);
   }, []);
@@ -199,6 +243,7 @@ export function App() {
             onStartConvert={handleStartConvert}
             onOpenImageExcel={() => handleNavigate('image-excel')}
             onOpenEditor={() => handleNavigate('editor')}
+            onOpenProTool={handleOpenProTool}
             onOpenPolicy={handleOpenPolicy}
             onOpenDonate={handleOpenDonate}
           />
@@ -223,6 +268,17 @@ export function App() {
           <PdfEditorPage
             initialFile={editorInitialFile}
             onClearInitialFile={handleClearEditorFile}
+            onOpenDonate={handleOpenDonate}
+          />
+        )}
+
+        {route === 'tools' && (
+          <PdfProToolsPage
+            initialTool={proTool}
+            onToolChange={(t) => {
+              setProTool(t);
+              setHashSafely(`#/tools/${t}`);
+            }}
             onOpenDonate={handleOpenDonate}
           />
         )}

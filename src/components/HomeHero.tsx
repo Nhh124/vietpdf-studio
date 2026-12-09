@@ -2,29 +2,59 @@ import {
   ArrowRight,
   CheckCircle2,
   Coffee,
+  Crop,
+  FileImage,
+  FileKey2,
+  FileSearch,
   FileSpreadsheet,
+  FileStack,
   FileText,
+  GitCompareArrows,
   Globe,
+  Hash,
+  ImagePlus,
   Layers,
   Lock,
+  Minimize2,
   PenTool,
   Scale,
   ScanLine,
   ScanText,
+  Scissors,
   ServerOff,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { type ConvertTarget, type PolicyTab } from '../types';
+import { type ConvertTarget, type PdfProToolId, type PolicyTab } from '../types';
 
 export interface HomeHeroProps {
   onStartConvert: (target: ConvertTarget) => void;
   onOpenImageExcel: () => void;
   onOpenEditor: () => void;
+  onOpenProTool: (tool: PdfProToolId) => void;
   onOpenPolicy: (tab: PolicyTab) => void;
   onOpenDonate: () => void;
 }
+
+const PHANTOM_PRO_SHORTCUTS: Array<{
+  id: PdfProToolId;
+  label: string;
+  desc: string;
+  icon: typeof FileStack;
+  color: string;
+}> = [
+  { id: 'merge', label: 'Gộp PDF', desc: 'Ghép nhiều file, chọn khoảng trang', icon: FileStack, color: 'text-blue-600 bg-blue-50' },
+  { id: 'split', label: 'Tách PDF (ZIP)', desc: 'Tách khoảng trang / mỗi N trang / lẻ', icon: Scissors, color: 'text-indigo-600 bg-indigo-50' },
+  { id: 'compress', label: 'Nén giảm dung lượng', desc: 'Giảm 50–85% gửi Email / Zalo', icon: Minimize2, color: 'text-emerald-600 bg-emerald-50' },
+  { id: 'img-to-pdf', label: 'Ảnh → PDF', desc: 'Ghép PNG/JPG thành PDF chuẩn A4', icon: ImagePlus, color: 'text-teal-600 bg-teal-50' },
+  { id: 'pdf-to-img', label: 'PDF → Hình ảnh', desc: 'Xuất PNG/JPG 150–300 DPI (.zip)', icon: FileImage, color: 'text-cyan-600 bg-cyan-50' },
+  { id: 'protect', label: 'Khóa / Gỡ Mật khẩu', desc: 'Mã hóa RC4 128-bit & phân quyền', icon: FileKey2, color: 'text-rose-600 bg-rose-50' },
+  { id: 'searchable-ocr', label: 'OCR PDF tìm kiếm', desc: 'Nhúng lớp chữ Ctrl+F cho bản scan', icon: FileSearch, color: 'text-violet-600 bg-violet-50' },
+  { id: 'compare', label: 'So sánh 2 file PDF', desc: 'Tô đỏ/xanh chênh lệch & diff chữ', icon: GitCompareArrows, color: 'text-amber-600 bg-amber-50' },
+  { id: 'bates-header', label: 'Header & Số Bates', desc: 'Đầu/Chân trang & mã HS-000001', icon: Hash, color: 'text-sky-600 bg-sky-50' },
+  { id: 'crop-meta', label: 'Cắt lề & Xóa Metadata', desc: 'Cắt gọn lề mm & xóa dữ liệu ẩn', icon: Crop, color: 'text-slate-700 bg-slate-100' },
+];
 
 const FEATURES = [
   {
@@ -105,6 +135,7 @@ export function HomeHero({
   onStartConvert,
   onOpenImageExcel,
   onOpenEditor,
+  onOpenProTool,
   onOpenPolicy,
   onOpenDonate,
 }: HomeHeroProps) {
@@ -313,32 +344,77 @@ export function HomeHero({
               </div>
 
               <h2 className="mt-5 text-xl font-bold text-slate-900 group-hover:text-indigo-700 transition-colors">
-                Sửa PDF trực tuyến
+                Sửa PDF Pro (Phantom)
               </h2>
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Thêm chữ tiếng Việt có dấu, xóa trắng, che đen bảo mật, tô sáng, vẽ tay, ký
-                tên, chèn ảnh, gộp/tách/xoay trang và đóng Watermark.
+                Đầy đủ 16 công cụ: Con dấu Việt Nam, Bôi đen bảo mật vĩnh viễn (True Redact),
+                điền &amp; làm phẳng biểu mẫu AcroForm, Mũi tên, Oval, Ghi chú dán &amp; Watermark lặp lưới.
               </p>
 
               <ul className="mt-4 space-y-1.5 text-xs text-slate-500 font-medium">
                 <li className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  Ký tay trực tiếp hoặc tải ảnh chữ ký / con dấu
+                  Đóng dấu ĐÃ DUYỆT / ĐÃ THANH TOÁN &amp; Ký tên
                 </li>
                 <li className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  Gộp nhiều PDF, tách trang &amp; Undo/Redo
+                  True Redact hủy sạch chữ gốc &amp; Điền biểu mẫu
                 </li>
               </ul>
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-indigo-700">
-              <span>Mở trình sửa PDF</span>
+              <span>Mở trình sửa PDF Pro</span>
               <span className="w-8 h-8 rounded-full bg-indigo-50 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center transition-colors">
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </span>
             </div>
           </button>
+        </div>
+
+        {/* 10-Tool Foxit PhantomPDF Premium Toolbox Quick-Launch Grid */}
+        <div className="mt-10 rounded-3xl bg-white border border-slate-200/90 p-6 sm:p-8 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold mb-2">
+                <Sparkles className="w-3.5 h-3.5" />
+                Đủ tính năng chuẩn Foxit PhantomPDF Premium • Miễn phí 100%
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                Hộp Công Cụ PDF Pro (10 chức năng chuyên sâu)
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenProTool('merge')}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer shrink-0"
+            >
+              <span>Mở toàn bộ Hộp công cụ</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {PHANTOM_PRO_SHORTCUTS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenProTool(item.id)}
+                  className="group text-left rounded-2xl border border-slate-200/80 bg-slate-50/60 hover:bg-white hover:border-blue-300 hover:shadow-md p-4 transition-all cursor-pointer"
+                >
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${item.color}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 group-hover:text-blue-700">
+                    {item.label}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1 leading-snug">{item.desc}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 

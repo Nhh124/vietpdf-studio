@@ -1,5 +1,17 @@
-export type AppRoute = 'home' | 'convert' | 'image-excel' | 'editor' | 'policy';
+export type AppRoute = 'home' | 'convert' | 'image-excel' | 'editor' | 'tools' | 'policy';
 export type PolicyTab = 'privacy' | 'terms' | 'copyright' | 'donate-policy';
+
+export type PdfProToolId =
+  | 'merge'
+  | 'split'
+  | 'compress'
+  | 'img-to-pdf'
+  | 'pdf-to-img'
+  | 'protect'
+  | 'searchable-ocr'
+  | 'compare'
+  | 'bates-header'
+  | 'crop-meta';
 
 export type ScanEngineMode = 'local-pro' | 'gemini-vision';
 
@@ -93,11 +105,17 @@ export type EditorTool =
   | 'whiteout'
   | 'redact'
   | 'highlight'
+  | 'underline'
+  | 'strikeout'
   | 'draw'
   | 'rect'
+  | 'ellipse'
   | 'line'
+  | 'arrow'
+  | 'note'
   | 'image'
-  | 'signature';
+  | 'signature'
+  | 'stamp';
 
 export interface BaseAnnotation {
   id: string;
@@ -116,7 +134,7 @@ export interface TextAnnotation extends BaseAnnotation {
 }
 
 export interface BoxAnnotation extends BaseAnnotation {
-  type: 'whiteout' | 'redact' | 'highlight' | 'rect';
+  type: 'whiteout' | 'redact' | 'highlight' | 'rect' | 'ellipse' | 'underline' | 'strikeout';
   x: number;
   y: number;
   width: number;
@@ -127,7 +145,7 @@ export interface BoxAnnotation extends BaseAnnotation {
 }
 
 export interface LineAnnotation extends BaseAnnotation {
-  type: 'line';
+  type: 'line' | 'arrow';
   x1: number;
   y1: number;
   x2: number;
@@ -143,8 +161,17 @@ export interface DrawAnnotation extends BaseAnnotation {
   strokeWidth: number;
 }
 
+export interface NoteAnnotation extends BaseAnnotation {
+  type: 'note';
+  x: number;
+  y: number;
+  author: string;
+  text: string;
+  color: string;
+}
+
 export interface ImageAnnotation extends BaseAnnotation {
-  type: 'image' | 'signature';
+  type: 'image' | 'signature' | 'stamp';
   x: number;
   y: number;
   width: number;
@@ -157,16 +184,18 @@ export type PdfAnnotation =
   | BoxAnnotation
   | LineAnnotation
   | DrawAnnotation
+  | NoteAnnotation
   | ImageAnnotation;
 
 export interface EditorPageMeta {
   id: string;
-  sourceDocIndex: number; // index into loaded PDF buffers
+  sourceDocIndex: number; // index into loaded PDF buffers (-1 for generated blank page)
   sourcePageIndex: number; // 0-based page index in that source PDF
   rotation: number; // 0, 90, 180, 270
   width: number;
   height: number;
   thumbnailUrl?: string;
+  isBlank?: boolean;
 }
 
 export interface WatermarkOptions {
@@ -175,12 +204,79 @@ export interface WatermarkOptions {
   fontSize: number;
   opacity: number;
   color: string;
+  angle?: number; // default 45 deg
+  tiled?: boolean; // repeat across entire page like Foxit PhantomPDF!
 }
 
 export interface PageNumberOptions {
   enabled: boolean;
   position: 'bottom-center' | 'bottom-right' | 'top-right';
   format: string; // e.g. "Trang {page} / {total}"
+}
+
+export interface PdfFormFieldInfo {
+  name: string;
+  type: 'text' | 'checkbox' | 'dropdown' | 'radio';
+  value: string | boolean;
+  options?: string[];
+}
+
+export interface EditorExportSecurityOptions {
+  trueRedaction?: boolean; // Rasterize pages with redact boxes so hidden text is permanently destroyed!
+  flattenForm?: boolean; // Flatten AcroForm fields so values cannot be edited
+  formValues?: Record<string, string | boolean>;
+}
+
+export interface ProtectPdfOptions {
+  userPassword: string;
+  ownerPassword: string;
+  allowPrinting: boolean;
+  allowCopying: boolean;
+  allowModifying: boolean;
+  allowFillingForms: boolean;
+}
+
+export interface HeaderFooterBatesOptions {
+  topLeft: string;
+  topCenter: string;
+  topRight: string;
+  bottomLeft: string;
+  bottomCenter: string;
+  bottomRight: string;
+  batesPrefix: string;
+  batesStart: number;
+  batesDigits: number;
+  fontSize: number;
+  color: string;
+  marginMm: number;
+  pageRange?: string;
+}
+
+export interface CropMarginsMm {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  pageRange?: string;
+}
+
+export interface PdfMetadataFields {
+  title: string;
+  author: string;
+  subject: string;
+  keywords: string;
+  creator: string;
+  producer: string;
+}
+
+export interface PdfComparePageResult {
+  pageNumber: number;
+  leftDataUrl: string | null;
+  rightDataUrl: string | null;
+  diffDataUrl: string | null;
+  diffPercent: number;
+  addedLines: string[];
+  removedLines: string[];
 }
 
 export const DONATE_INFO = {
